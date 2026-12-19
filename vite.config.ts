@@ -5,8 +5,13 @@ import path from 'path';
 import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
+  const githubRepositoryName = process.env.GITHUB_REPOSITORY?.split('/')[1];
+
   return {
-    base: process.env.GITHUB_ACTIONS === 'true' ? '/megapersonals/' : '/',
+    base:
+      process.env.GITHUB_ACTIONS === 'true' && githubRepositoryName
+        ? `/${githubRepositoryName}/`
+        : '/',
     plugins: [
       react(),
       tailwindcss(),
