@@ -1,0 +1,444 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Reusable Hardened Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isEmailVerified() && (
+        request.auth.token.email == 'clintonweisei09@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // --- Validation Blueprints ---
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.role is string && data.role in ['operator', 'admin']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAccount(data) {
+      return data.keys().hasAll([
+          'ownerId', 'accountNumber', 'platform', 'gmailAddress',
+          'gmailPasswordEncrypted', 'megaEmail', 'megaPasswordEncrypted',
+          'associatedIp', 'accountStatus', 'verificationStatus', 'isDemo',
+          'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'accountNumber', 'platform', 'username', 'gmailAddress',
+          'gmailPasswordEncrypted', 'megaEmail', 'megaPasswordEncrypted',
+          'associatedIp', 'generatedToken', 'tokenBalance', 'accountStatus', 'verificationStatus', 'isDemo',
+          'notes', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.accountNumber is int && data.accountNumber >= 1 && data.accountNumber <= 1000000
+        && data.platform is string && data.platform in ['MegaPersonals + Gmail', 'MegaPersonals Only', 'Gmail Authorized Sync']
+        && (!('username' in data) || (data.username is string && data.username.size() <= 120))
+        && data.gmailAddress is string && data.gmailAddress.size() >= 3 && data.gmailAddress.size() <= 254
+        && data.gmailPasswordEncrypted is string && data.gmailPasswordEncrypted.size() >= 1 && data.gmailPasswordEncrypted.size() <= 1024
+        && data.megaEmail is string && data.megaEmail.size() >= 3 && data.megaEmail.size() <= 254
+        && data.megaPasswordEncrypted is string && data.megaPasswordEncrypted.size() >= 1 && data.megaPasswordEncrypted.size() <= 1024
+        && data.associatedIp is string && data.associatedIp.size() >= 7 && data.associatedIp.size() <= 64
+        && (!('generatedToken' in data) || (data.generatedToken is string && data.generatedToken.size() <= 120))
+        && (!('tokenBalance' in data) || (data.tokenBalance is int && data.tokenBalance >= 0 && data.tokenBalance <= 1000000))
+        && data.accountStatus is string && data.accountStatus in ['Active', 'Pending', 'Paused', 'Failed', 'Disabled']
+        && data.verificationStatus is string && data.verificationStatus in ['Verified', 'Pending Verification', 'Manual Check Required', 'Unverified']
+        && data.isDemo is bool
+        && data.notes is string && data.notes.size() <= 500
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAccountConnection(data) {
+      return data.keys().hasAll(['ownerId', 'accountId', 'serviceName', 'connectionStatus', 'lastCheckedAt', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'accountId', 'serviceName', 'connectionStatus', 'lastCheckedAt', 'createdAt'])
+        && isValidId(data.ownerId)
+        && isValidId(data.accountId)
+        && data.serviceName is string && data.serviceName in ['Gmail OAuth', 'MegaPersonals Portal', 'Authorized Webhook']
+        && data.connectionStatus is string && data.connectionStatus in ['Connected', 'Awaiting Verification', 'Disconnected', 'Error']
+        && data.lastCheckedAt is timestamp
+        && data.createdAt is timestamp;
+    }
+
+    function isValidBrowserSession(data) {
+      return data.keys().hasAll([
+          'ownerId', 'accountId', 'megaEmail', 'sessionStatus',
+          'loginStatus', 'targetUrl', 'isolationProfile', 'startedAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'accountId', 'megaEmail', 'sessionStatus',
+          'loginStatus', 'targetUrl', 'isolationProfile', 'startedAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && isValidId(data.accountId)
+        && data.megaEmail is string && data.megaEmail.size() >= 3 && data.megaEmail.size() <= 254
+        && data.sessionStatus is string && data.sessionStatus in ['Launching', 'Active', 'Paused - Manual Verification', 'Closed', 'Error']
+        && data.loginStatus is string && data.loginStatus in ['Not Started', 'Portal Loaded', 'Manual Login Required', 'Authenticated', 'Challenge Detected']
+        && data.targetUrl is string && data.targetUrl.size() >= 1 && data.targetUrl.size() <= 512
+        && data.isolationProfile is string && data.isolationProfile.size() >= 1 && data.isolationProfile.size() <= 128
+        && data.startedAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdvertisement(data) {
+      return data.keys().hasAll([
+          'ownerId', 'accountId', 'title', 'description', 'category',
+          'usState', 'usCity', 'draftStatus', 'publishingStatus',
+          'isDemo', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'accountId', 'title', 'description', 'category',
+          'usState', 'usCity', 'draftStatus', 'publishingStatus',
+          'isDemo', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.accountId is string && data.accountId.size() <= 128
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 140
+        && data.description is string && data.description.size() >= 10 && data.description.size() <= 2000
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 80
+        && data.usState is string && data.usState.size() >= 2 && data.usState.size() <= 60
+        && data.usCity is string && data.usCity.size() >= 2 && data.usCity.size() <= 80
+        && data.draftStatus is string && data.draftStatus in ['Draft', 'Ready']
+        && data.publishingStatus is string && data.publishingStatus in ['Not Published', 'Manual Workflow Pending', 'Published Manually', 'Archived']
+        && data.isDemo is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLocation(data) {
+      return data.keys().hasAll(['ownerId', 'stateCode', 'stateName', 'cityName', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'stateCode', 'stateName', 'cityName', 'createdAt'])
+        && isValidId(data.ownerId)
+        && data.stateCode is string && data.stateCode.size() >= 2 && data.stateCode.size() <= 10
+        && data.stateName is string && data.stateName.size() >= 2 && data.stateName.size() <= 60
+        && data.cityName is string && data.cityName.size() >= 2 && data.cityName.size() <= 80
+        && data.createdAt is timestamp;
+    }
+
+    function isValidApiToken(data) {
+      return data.keys().hasAll([
+          'ownerId', 'tokenReference', 'tokenType', 'usageCount',
+          'availableQuota', 'expiresAt', 'status', 'isDemo', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'tokenReference', 'tokenType', 'usageCount',
+          'availableQuota', 'expiresAt', 'status', 'isDemo', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.tokenReference is string && data.tokenReference.size() >= 2 && data.tokenReference.size() <= 100
+        && data.tokenType is string && data.tokenType in ['Authorized Gmail OAuth', 'MegaPersonals Partner API', 'Playwright Session Runner', 'Webhook Signing']
+        && data.usageCount is int && data.usageCount >= 0
+        && data.availableQuota is int && data.availableQuota >= 0
+        && data.expiresAt is string && data.expiresAt.size() >= 4 && data.expiresAt.size() <= 40
+        && data.status is string && data.status in ['Active', 'Expiring Soon', 'Revoked', 'Quota Exhausted']
+        && data.isDemo is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidActivityLog(data) {
+      return data.keys().hasAll(['ownerId', 'action', 'category', 'targetLabel', 'status', 'details', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'action', 'category', 'targetLabel', 'status', 'details', 'createdAt'])
+        && isValidId(data.ownerId)
+        && data.action is string && data.action.size() >= 2 && data.action.size() <= 120
+        && data.category is string && data.category in ['Provisioning', 'Browser Session', 'Credentials', 'Advertisement', 'Token', 'Settings']
+        && data.targetLabel is string && data.targetLabel.size() <= 180
+        && data.status is string && data.status in ['Success', 'Warning', 'Paused', 'Error', 'Info']
+        && data.details is string && data.details.size() <= 500
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPostingHistory(data) {
+      return data.keys().hasAll([
+          'ownerId', 'advertisementId', 'adTitle', 'accountEmail',
+          'locationLabel', 'method', 'outcome', 'notes', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'advertisementId', 'adTitle', 'accountEmail',
+          'locationLabel', 'method', 'outcome', 'notes', 'createdAt'
+        ])
+        && isValidId(data.ownerId)
+        && isValidId(data.advertisementId)
+        && data.adTitle is string && data.adTitle.size() >= 1 && data.adTitle.size() <= 140
+        && data.accountEmail is string && data.accountEmail.size() >= 1 && data.accountEmail.size() <= 254
+        && data.locationLabel is string && data.locationLabel.size() >= 1 && data.locationLabel.size() <= 140
+        && data.method is string && data.method in ['Manual Publish Workflow', 'Authorized Integration']
+        && data.outcome is string && data.outcome in ['Completed', 'Awaiting Manual Verification', 'Cancelled']
+        && data.notes is string && data.notes.size() <= 400
+        && data.createdAt is timestamp;
+    }
+
+    function isValidApplicationSettings(data) {
+      return data.keys().hasAll([
+          'ownerId', 'defaultPlatform', 'browserTimeoutSec', 'pauseOnVerification',
+          'strictSessionIsolation', 'maskPasswordsByDefault', 'rowsPerPage', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'defaultPlatform', 'browserTimeoutSec', 'pauseOnVerification',
+          'strictSessionIsolation', 'maskPasswordsByDefault', 'rowsPerPage', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.defaultPlatform is string && data.defaultPlatform in ['MegaPersonals + Gmail', 'MegaPersonals Only', 'Gmail Authorized Sync']
+        && data.browserTimeoutSec is int && data.browserTimeoutSec >= 10 && data.browserTimeoutSec <= 300
+        && data.pauseOnVerification is bool
+        && data.strictSessionIsolation is bool
+        && data.maskPasswordsByDefault is bool
+        && data.rowsPerPage is int && data.rowsPerPage >= 5 && data.rowsPerPage <= 100
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    match /admins/{adminUid} {
+      allow get: if isOwner(adminUid);
+      allow list, create, update, delete: if false;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isEmailVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().role == 'operator'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isEmailVerified()
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && (
+          (
+            isOwner(userId)
+            && incoming().uid == existing().uid
+            && incoming().role == existing().role
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'updatedAt'])
+          ) || (
+            isAdmin()
+            && incoming().uid == existing().uid
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /accounts/{accountId} {
+      allow get: if isSignedIn() && isValidId(accountId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isEmailVerified()
+        && isValidId(accountId)
+        && isValidAccount(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isEmailVerified()
+        && isValidId(accountId)
+        && isValidAccount(incoming())
+        && (existing().ownerId == request.auth.uid || isAdmin())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'platform', 'username', 'gmailAddress', 'gmailPasswordEncrypted',
+            'megaEmail', 'megaPasswordEncrypted', 'associatedIp', 'generatedToken', 'tokenBalance',
+            'accountStatus', 'verificationStatus', 'notes', 'updatedAt'
+          ])
+        );
+      allow delete: if isEmailVerified() && isValidId(accountId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    match /account_connections/{connectionId} {
+      allow get: if isSignedIn() && isValidId(connectionId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isEmailVerified()
+        && isValidId(connectionId)
+        && isValidAccountConnection(incoming())
+        && incoming().ownerId == request.auth.uid
+        && exists(/databases/$(database)/documents/accounts/$(incoming().accountId))
+        && get(/databases/$(database)/documents/accounts/$(incoming().accountId)).data.ownerId == request.auth.uid
+        && incoming().lastCheckedAt == request.time
+        && incoming().createdAt == request.time;
+      allow update: if isEmailVerified()
+        && isValidId(connectionId)
+        && isValidAccountConnection(incoming())
+        && (existing().ownerId == request.auth.uid || isAdmin())
+        && incoming().ownerId == existing().ownerId
+        && incoming().accountId == existing().accountId
+        && incoming().createdAt == existing().createdAt
+        && incoming().lastCheckedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['connectionStatus', 'lastCheckedAt']);
+      allow delete: if isEmailVerified() && isValidId(connectionId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    match /browser_sessions/{sessionId} {
+      allow get: if isSignedIn() && isValidId(sessionId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isEmailVerified()
+        && isValidId(sessionId)
+        && isValidBrowserSession(incoming())
+        && incoming().ownerId == request.auth.uid
+        && exists(/databases/$(database)/documents/accounts/$(incoming().accountId))
+        && get(/databases/$(database)/documents/accounts/$(incoming().accountId)).data.ownerId == request.auth.uid
+        && incoming().startedAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isEmailVerified()
+        && isValidId(sessionId)
+        && isValidBrowserSession(incoming())
+        && (
+          isAdmin() || (
+            existing().ownerId == request.auth.uid
+            && (existing().sessionStatus != 'Closed' || incoming().sessionStatus == 'Closed')
+          )
+        )
+        && incoming().ownerId == existing().ownerId
+        && incoming().accountId == existing().accountId
+        && incoming().startedAt == existing().startedAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['sessionStatus', 'loginStatus', 'targetUrl', 'updatedAt']);
+      allow delete: if isEmailVerified() && isValidId(sessionId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    match /advertisements/{adId} {
+      allow get: if isSignedIn() && isValidId(adId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isEmailVerified()
+        && isValidId(adId)
+        && isValidAdvertisement(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isEmailVerified()
+        && isValidId(adId)
+        && isValidAdvertisement(incoming())
+        && (existing().ownerId == request.auth.uid || isAdmin())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'accountId', 'title', 'description', 'category',
+          'usState', 'usCity', 'draftStatus', 'publishingStatus', 'updatedAt'
+        ]);
+      allow delete: if isEmailVerified() && isValidId(adId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    match /locations/{locationId} {
+      allow get: if isSignedIn() && isValidId(locationId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isEmailVerified()
+        && isValidId(locationId)
+        && isValidLocation(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isEmailVerified() && isValidId(locationId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    match /api_tokens/{tokenId} {
+      allow get: if isSignedIn() && isValidId(tokenId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isEmailVerified()
+        && isValidId(tokenId)
+        && isValidApiToken(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isEmailVerified()
+        && isValidId(tokenId)
+        && isValidApiToken(incoming())
+        && (existing().ownerId == request.auth.uid || isAdmin())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'tokenReference', 'usageCount', 'availableQuota', 'expiresAt', 'status', 'updatedAt'
+        ]);
+      allow delete: if isEmailVerified() && isValidId(tokenId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    match /activity_logs/{logId} {
+      allow get: if isSignedIn() && isValidId(logId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isEmailVerified()
+        && isValidId(logId)
+        && isValidActivityLog(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /posting_history/{historyId} {
+      allow get: if isSignedIn() && isValidId(historyId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isEmailVerified()
+        && isValidId(historyId)
+        && isValidPostingHistory(incoming())
+        && incoming().ownerId == request.auth.uid
+        && exists(/databases/$(database)/documents/advertisements/$(incoming().advertisementId))
+        && get(/databases/$(database)/documents/advertisements/$(incoming().advertisementId)).data.ownerId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /application_settings/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if false;
+      allow create: if isEmailVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidApplicationSettings(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow update: if isEmailVerified()
+        && isValidId(userId)
+        && (isOwner(userId) || isAdmin())
+        && isValidApplicationSettings(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'defaultPlatform', 'browserTimeoutSec', 'pauseOnVerification',
+          'strictSessionIsolation', 'maskPasswordsByDefault', 'rowsPerPage', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+  }
+}

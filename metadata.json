@@ -1,0 +1,8 @@
+{
+  "name": "MegaPersonals Account Automation Manager",
+  "description": "Centralized account management, authorized provisioning, advertisement management, and isolated Playwright browser sessions for MegaPersonals Automation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

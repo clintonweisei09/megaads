@@ -1,0 +1,580 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authorized operator profile stored under users/{userId}.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "enum": ["operator", "admin"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "displayName", "role", "createdAt", "updatedAt"]
+    },
+    "ManagedAccount": {
+      "title": "ManagedAccount",
+      "description": "Authorized MegaPersonals and Gmail account record with AES-256-GCM encrypted credentials at rest.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "accountNumber": {
+          "type": "integer"
+        },
+        "platform": {
+          "type": "string",
+          "enum": ["MegaPersonals + Gmail", "MegaPersonals Only", "Gmail Authorized Sync"]
+        },
+        "username": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "gmailAddress": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254
+        },
+        "gmailPasswordEncrypted": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "megaEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254
+        },
+        "megaPasswordEncrypted": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "associatedIp": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 64
+        },
+        "generatedToken": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "tokenBalance": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "accountStatus": {
+          "type": "string",
+          "enum": ["Active", "Pending", "Paused", "Failed", "Disabled"]
+        },
+        "verificationStatus": {
+          "type": "string",
+          "enum": ["Verified", "Pending Verification", "Manual Check Required", "Unverified"]
+        },
+        "isDemo": {
+          "type": "boolean"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "accountNumber",
+        "platform",
+        "gmailAddress",
+        "gmailPasswordEncrypted",
+        "megaEmail",
+        "megaPasswordEncrypted",
+        "associatedIp",
+        "accountStatus",
+        "verificationStatus",
+        "isDemo",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AccountConnection": {
+      "title": "AccountConnection",
+      "description": "Authorized service linkage between an operator account and supported platforms.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "accountId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "serviceName": {
+          "type": "string",
+          "enum": ["Gmail OAuth", "MegaPersonals Portal", "Authorized Webhook"]
+        },
+        "connectionStatus": {
+          "type": "string",
+          "enum": ["Connected", "Awaiting Verification", "Disconnected", "Error"]
+        },
+        "lastCheckedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "accountId", "serviceName", "connectionStatus", "lastCheckedAt", "createdAt"]
+    },
+    "BrowserSession": {
+      "title": "BrowserSession",
+      "description": "Isolated Playwright browser session record for a specific account.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "accountId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "megaEmail": {
+          "type": "string",
+          "maxLength": 254
+        },
+        "sessionStatus": {
+          "type": "string",
+          "enum": ["Launching", "Active", "Paused - Manual Verification", "Closed", "Error"]
+        },
+        "loginStatus": {
+          "type": "string",
+          "enum": ["Not Started", "Portal Loaded", "Manual Login Required", "Authenticated", "Challenge Detected"]
+        },
+        "targetUrl": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "isolationProfile": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "startedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "accountId",
+        "megaEmail",
+        "sessionStatus",
+        "loginStatus",
+        "targetUrl",
+        "isolationProfile",
+        "startedAt",
+        "updatedAt"
+      ]
+    },
+    "Advertisement": {
+      "title": "Advertisement",
+      "description": "Prepared or manually published advertisement listing.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "accountId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "title": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 140
+        },
+        "description": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 2000
+        },
+        "category": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "usState": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "usCity": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "draftStatus": {
+          "type": "string",
+          "enum": ["Draft", "Ready"]
+        },
+        "publishingStatus": {
+          "type": "string",
+          "enum": ["Not Published", "Manual Workflow Pending", "Published Manually", "Archived"]
+        },
+        "isDemo": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "accountId",
+        "title",
+        "description",
+        "category",
+        "usState",
+        "usCity",
+        "draftStatus",
+        "publishingStatus",
+        "isDemo",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LocationEntry": {
+      "title": "LocationEntry",
+      "description": "US state and city location catalog entry.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "stateCode": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 10
+        },
+        "stateName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "cityName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "stateCode", "stateName", "cityName", "createdAt"]
+    },
+    "ApiToken": {
+      "title": "ApiToken",
+      "description": "Legitimate API credential reference and usage quota metadata (never stores raw secret keys).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "tokenReference": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "tokenType": {
+          "type": "string",
+          "enum": ["Authorized Gmail OAuth", "MegaPersonals Partner API", "Playwright Session Runner", "Webhook Signing"]
+        },
+        "usageCount": {
+          "type": "integer"
+        },
+        "availableQuota": {
+          "type": "integer"
+        },
+        "expiresAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Active", "Expiring Soon", "Revoked", "Quota Exhausted"]
+        },
+        "isDemo": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "tokenReference",
+        "tokenType",
+        "usageCount",
+        "availableQuota",
+        "expiresAt",
+        "status",
+        "isDemo",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Immutable audit log entry for provisioning, credential views, browser sessions, and ad operations.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "action": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "category": {
+          "type": "string",
+          "enum": ["Provisioning", "Browser Session", "Credentials", "Advertisement", "Token", "Settings"]
+        },
+        "targetLabel": {
+          "type": "string",
+          "maxLength": 180
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Success", "Warning", "Paused", "Error", "Info"]
+        },
+        "details": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "action", "category", "targetLabel", "status", "details", "createdAt"]
+    },
+    "PostingHistory": {
+      "title": "PostingHistory",
+      "description": "Manual or authorized advertisement posting event log.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "advertisementId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "adTitle": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "accountEmail": {
+          "type": "string",
+          "maxLength": 254
+        },
+        "locationLabel": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "method": {
+          "type": "string",
+          "enum": ["Manual Publish Workflow", "Authorized Integration"]
+        },
+        "outcome": {
+          "type": "string",
+          "enum": ["Completed", "Awaiting Manual Verification", "Cancelled"]
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "advertisementId",
+        "adTitle",
+        "accountEmail",
+        "locationLabel",
+        "method",
+        "outcome",
+        "notes",
+        "createdAt"
+      ]
+    },
+    "ApplicationSettings": {
+      "title": "ApplicationSettings",
+      "description": "Per-operator configuration settings stored at application_settings/{userId}.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "defaultPlatform": {
+          "type": "string",
+          "enum": ["MegaPersonals + Gmail", "MegaPersonals Only", "Gmail Authorized Sync"]
+        },
+        "browserTimeoutSec": {
+          "type": "integer"
+        },
+        "pauseOnVerification": {
+          "type": "boolean"
+        },
+        "strictSessionIsolation": {
+          "type": "boolean"
+        },
+        "maskPasswordsByDefault": {
+          "type": "boolean"
+        },
+        "rowsPerPage": {
+          "type": "integer"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "defaultPlatform",
+        "browserTimeoutSec",
+        "pauseOnVerification",
+        "strictSessionIsolation",
+        "maskPasswordsByDefault",
+        "rowsPerPage",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Operator user profiles keyed by Firebase Auth UID."
+    },
+    "/accounts/{accountId}": {
+      "schema": { "$ref": "#/entities/ManagedAccount" },
+      "description": "Managed MegaPersonals and authorized Gmail accounts with encrypted passwords."
+    },
+    "/account_connections/{connectionId}": {
+      "schema": { "$ref": "#/entities/AccountConnection" },
+      "description": "Authorized service connections linked to managed accounts."
+    },
+    "/browser_sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/BrowserSession" },
+      "description": "Isolated Playwright browser session logs and status."
+    },
+    "/advertisements/{adId}": {
+      "schema": { "$ref": "#/entities/Advertisement" },
+      "description": "Saved advertisement drafts and manual publish records."
+    },
+    "/locations/{locationId}": {
+      "schema": { "$ref": "#/entities/LocationEntry" },
+      "description": "US State and City location entries used by Advertisement Manager."
+    },
+    "/api_tokens/{tokenId}": {
+      "schema": { "$ref": "#/entities/ApiToken" },
+      "description": "Authorized API token references and quota tracking."
+    },
+    "/activity_logs/{logId}": {
+      "schema": { "$ref": "#/entities/ActivityLog" },
+      "description": "Audit logs of operator actions across accounts, sessions, and ads."
+    },
+    "/posting_history/{historyId}": {
+      "schema": { "$ref": "#/entities/PostingHistory" },
+      "description": "History of advertisement publishing workflows."
+    },
+    "/application_settings/{userId}": {
+      "schema": { "$ref": "#/entities/ApplicationSettings" },
+      "description": "Per-user application settings document."
+    }
+  }
+}
