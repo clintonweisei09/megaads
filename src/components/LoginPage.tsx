@@ -163,7 +163,7 @@ export function LoginPage({
           <div className="space-y-5">
             <div className="bg-white rounded-xl p-3 shadow-md border border-white/20">
               <img
-                src="/assets/aistudio/image_13594f86.png"
+                src={`${import.meta.env.BASE_URL}assets/aistudio/image_13594f86.png`}
                 alt="MegaPersonals Official Logo"
                 className="w-full h-36 sm:h-40 object-contain mx-auto"
               />

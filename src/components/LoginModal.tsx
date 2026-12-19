@@ -24,7 +24,7 @@ export function LoginModal({ onSignInWithGoogle, onClose }: LoginModalProps) {
             <X className="w-5 h-5" />
           </button>
           <img
-            src="/assets/aistudio/image_13594f86.png"
+            src={`${import.meta.env.BASE_URL}assets/aistudio/image_13594f86.png`}
             alt="MegaPersonals Automation Banner"
             className="w-full max-h-40 object-contain mx-auto rounded-lg"
           />

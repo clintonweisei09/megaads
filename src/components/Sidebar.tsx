@@ -55,7 +55,7 @@ export function Sidebar({
           <div className="flex-1 min-w-0">
             <div className="rounded-lg overflow-hidden bg-white p-1.5 shadow-sm border border-white/20">
               <img
-                src="/assets/aistudio/image_13594f86.png"
+                src={`${import.meta.env.BASE_URL}assets/aistudio/image_13594f86.png`}
                 alt="MegaPersonals Automation Logo"
                 className="w-full h-14 object-contain"
               />
