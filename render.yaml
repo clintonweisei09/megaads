@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: megaads
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: npm ci --legacy-peer-deps --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: SUPER_ADMIN_USERNAME
+        value: Root
+      - key: SUPER_ADMIN_PASSWORDS
+        sync: false
+      - key: ADMIN_SESSION_SECRET
+        generateValue: true
+      - key: CREDENTIAL_ENCRYPTION_KEY
+        generateValue: true
