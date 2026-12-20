@@ -4,13 +4,15 @@ services:
     runtime: node
     plan: free
     region: frankfurt
-    buildCommand: npm ci --legacy-peer-deps --include=dev && npm run build
+    buildCommand: npm ci --legacy-peer-deps --include=dev && npx playwright-core install chromium --only-shell && npm run build
     startCommand: npm start
     healthCheckPath: /api/health
     autoDeploy: true
     envVars:
       - key: NODE_ENV
         value: production
+      - key: PLAYWRIGHT_BROWSERS_PATH
+        value: "0"
       - key: SUPER_ADMIN_USERNAME
         value: Root
       - key: SUPER_ADMIN_PASSWORDS
