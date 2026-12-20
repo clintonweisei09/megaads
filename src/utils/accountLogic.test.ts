@@ -20,6 +20,13 @@ test('computeAccountStats counts total, active, pending, and verified accounts a
   assert.equal(stats.verifiedAccounts, 2);
 });
 
+test('demo account emails use punctuation-free example.com placeholders', () => {
+  for (const account of DEMO_ACCOUNTS) {
+    assert.match(account.gmailAddress, /^[a-z0-9]+@example\.com$/);
+    assert.match(account.megaEmail, /^[a-z0-9]+@example\.com$/);
+  }
+});
+
 test('filterAndSortAccounts filters by search query, username, token, and status', () => {
   const onlyActive = filterAndSortAccounts(DEMO_ACCOUNTS, '', 'Active', 'accountNumber', 'desc');
   assert.equal(onlyActive.length, 2);

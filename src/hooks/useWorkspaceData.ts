@@ -119,9 +119,25 @@ function makeUnlimitedTokenCode(): string {
 }
 
 function normalizeDemoAccount(acc: ManagedAccount): ManagedAccount {
+  const normalizeDemoEmail = (email: string) => {
+    const atIndex = email.lastIndexOf('@');
+    const localPart = email.slice(0, atIndex);
+    const domain = email.slice(atIndex + 1);
+    if (!acc.isDemo || atIndex < 1 || domain.toLowerCase() !== 'gmail.com') {
+      return email;
+    }
+    if (!localPart.toLowerCase().startsWith('demo.')) {
+      return email;
+    }
+    return `${localPart.replace(/[.+]/g, '')}@example.com`;
+  };
+  const gmailAddress = normalizeDemoEmail(acc.gmailAddress);
+  const megaEmail = normalizeDemoEmail(acc.megaEmail);
   const fallbackUser = (acc.megaEmail || acc.gmailAddress || 'operator').split('@')[0];
   return {
     ...acc,
+    gmailAddress,
+    megaEmail,
     username: acc.username || fallbackUser,
     generatedToken: acc.generatedToken || makeUnlimitedTokenCode(),
   };
@@ -132,10 +148,10 @@ function loadDemoWorkspace(): DemoWorkspaceState {
     const raw = localStorage.getItem(DEMO_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<DemoWorkspaceState>;
-      return {
-        accounts: Array.isArray(parsed.accounts)
-          ? parsed.accounts.map(normalizeDemoAccount)
-          : DEMO_ACCOUNTS,
+      const savedAccounts = Array.isArray(parsed.accounts) ? parsed.accounts : DEMO_ACCOUNTS;
+      const accounts = savedAccounts.map(normalizeDemoAccount);
+      const workspace = {
+        accounts,
         connections: Array.isArray(parsed.connections) ? parsed.connections : DEMO_CONNECTIONS,
         sessions: Array.isArray(parsed.sessions) ? parsed.sessions : DEMO_SESSIONS,
         ads: Array.isArray(parsed.ads) ? parsed.ads : DEMO_ADS,
@@ -146,6 +162,16 @@ function loadDemoWorkspace(): DemoWorkspaceState {
         logs: Array.isArray(parsed.logs) ? parsed.logs : DEMO_LOGS,
         settings: parsed.settings ?? DEFAULT_SETTINGS,
       };
+      if (
+        accounts.some(
+          (account, index) =>
+            account.gmailAddress !== savedAccounts[index]?.gmailAddress ||
+            account.megaEmail !== savedAccounts[index]?.megaEmail,
+        )
+      ) {
+        saveDemoWorkspace(workspace);
+      }
+      return workspace;
     }
   } catch {
     // Fallback to clean seed
@@ -754,8 +780,11 @@ export function useWorkspaceData() {
       const createdTokens: ApiTokenRecord[] = [];
       const createdAds: AdvertisementRecord[] = [];
       const createdHistory: PostingHistoryRecord[] = [];
-      const baseGmail = input.gmailAddress?.trim() || 'demo.operator@gmail.com';
-      const baseMega = input.megaEmail?.trim() || baseGmail;
+      const suppliedGmail = input.gmailAddress?.trim() || '';
+      const suppliedMega = input.megaEmail?.trim() || '';
+      const generatedDemoEmail = !suppliedGmail && !suppliedMega;
+      const baseGmail = suppliedGmail || suppliedMega || 'demooperator@example.com';
+      const baseMega = suppliedMega || baseGmail;
       const baseUsername =
         input.username?.trim() || baseMega.split('@')[0].slice(0, 32);
       const ipAddr = (input.associatedIp?.trim() || '198.51.100.10').slice(0, 64);
@@ -764,12 +793,22 @@ export function useWorkspaceData() {
       const now = Date.now();
 
       for (let i = 0; i < input.quantity; i += 1) {
-        const suffix = input.oneClick || input.quantity > 1 ? `+mp${tag}${i + 1}` : '';
+        const suffix = input.oneClick || input.quantity > 1 ? `mp${tag}${i + 1}` : '';
         const [gL, gD] = baseGmail.split('@');
         const [mL, mD] = baseMega.split('@');
         const accId = makeDocId('demo_acc');
         const resolvedUsername = input.quantity > 1 ? `${baseUsername}_${i + 1}` : baseUsername;
-        const resolvedMega = suffix ? `${mL.split('+')[0]}${suffix}@${mD}` : baseMega;
+        const generatedEmail = `demooperator${suffix || `mp${tag}`}@example.com`;
+        const resolvedGmail = generatedDemoEmail
+          ? generatedEmail
+          : suffix
+            ? `${gL.split('+')[0]}+${suffix}@${gD}`
+            : baseGmail;
+        const resolvedMega = generatedDemoEmail
+          ? generatedEmail
+          : suffix
+            ? `${mL.split('+')[0]}+${suffix}@${mD}`
+            : baseMega;
         const gPw = input.gmailPassword || `DemoPass#${tag}${i + 1}`;
         const mPw = input.megaPassword || `MegaDemo#${tag}${i + 1}`;
         const tokenCode =
@@ -785,7 +824,7 @@ export function useWorkspaceData() {
           accountNumber: maxNum + i + 1,
           platform: input.platform,
           username: resolvedUsername,
-          gmailAddress: suffix ? `${gL.split('+')[0]}${suffix}@${gD}` : baseGmail,
+          gmailAddress: resolvedGmail,
           gmailPasswordEncrypted: `demo:masked:${gPw}`,
           megaEmail: resolvedMega,
           megaPasswordEncrypted: `demo:masked:${mPw}`,
