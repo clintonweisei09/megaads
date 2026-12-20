@@ -64,24 +64,43 @@ export function BulkImportModal({
   );
 
   const parsed = useMemo(
-    () => parseBulkAccountsText(rawText, { defaultIp, existingEmails }),
-    [rawText, defaultIp, existingEmails],
+    () =>
+      parseBulkAccountsText(rawText, {
+        defaultIp,
+        existingEmails,
+        requireGmail: platform !== 'MegaPersonals Only',
+      }),
+    [rawText, defaultIp, existingEmails, platform],
   );
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+    const input = e.currentTarget;
+    const file = input.files?.[0];
     if (!file) return;
+    input.value = '';
     setErrorMsg(null);
+    setResultCount(null);
     setFileName(file.name);
+    setRawText('');
     const reader = new FileReader();
     reader.onload = () => {
       const content = typeof reader.result === 'string' ? reader.result : '';
+      if (!content.trim()) {
+        setRawText('');
+        setErrorMsg('The selected file is empty or could not be read as text.');
+        return;
+      }
       setRawText(content);
     };
     reader.onerror = () => {
+      setRawText('');
       setErrorMsg('Unable to read CSV file.');
     };
-    reader.readAsText(file);
+    reader.onabort = () => {
+      setRawText('');
+      setErrorMsg('CSV file reading was cancelled.');
+    };
+    reader.readAsText(file, 'UTF-8');
   };
 
   const handleImport = async () => {
@@ -202,7 +221,10 @@ export function BulkImportModal({
                 {fileName ? `Loaded: ${fileName}` : 'Choose a CSV or TXT file'}
               </p>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Columns: username, gmail, gmailPassword, megaEmail, megaPassword, ip (header row optional)
+                Supports named columns in any order, including username, Gmail/Mega emails and passwords, and IP. A simple Email Address, Password, IP Address CSV also works.
+              </p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                MegaPersonals Only imports may omit the Gmail columns.
               </p>
               <input
                 ref={fileInputRef}
@@ -401,7 +423,7 @@ export function BulkImportModal({
             type="button"
             disabled={importing || parsed.valid.length === 0}
             onClick={() => void handleImport()}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 rounded-lg"
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 disabled:opacity-50 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 focus-visible:ring-offset-2"
           >
             {importing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
             Import {parsed.valid.length} Account{parsed.valid.length === 1 ? '' : 's'}

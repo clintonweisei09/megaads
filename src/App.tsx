@@ -354,7 +354,7 @@ function WorkspaceApp() {
               <h1 className="font-display font-bold text-lg sm:text-xl text-slate-900 dark:text-white truncate">
                 {headerInfo.title}{' '}
                 {headerInfo.accent && (
-                  <span className="text-blue-600 dark:text-blue-400">{headerInfo.accent}</span>
+                  <span className="text-rose-600 dark:text-rose-400">{headerInfo.accent}</span>
                 )}
               </h1>
               <p className="text-xs text-slate-500 dark:text-slate-400 truncate hidden sm:block">
@@ -422,7 +422,7 @@ function WorkspaceApp() {
                 <button
                   type="button"
                   onClick={() => setLoginModalOpen(true)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg whitespace-nowrap shadow-xs cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded-lg whitespace-nowrap shadow-xs cursor-pointer"
                 >
                   <LogIn className="w-3.5 h-3.5" />
                   Connect Cloud Sync

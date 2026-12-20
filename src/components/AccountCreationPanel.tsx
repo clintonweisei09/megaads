@@ -138,6 +138,13 @@ export function AccountCreationPanel({
   }, [adState]);
 
   const activeTokens = tokens.filter((t) => t.status === 'Active');
+  const hasManualInputs = Boolean(
+    username.trim() ||
+      gmailAddress.trim() ||
+      gmailPassword ||
+      megaEmail.trim() ||
+      megaPassword,
+  );
 
   const runProvisioning = async (oneClick: boolean) => {
     setErrorMsg(null);
@@ -221,14 +228,7 @@ export function AccountCreationPanel({
 
   const handleFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const hasCustomInputs = Boolean(
-      username.trim() ||
-        gmailAddress.trim() ||
-        gmailPassword ||
-        megaEmail.trim() ||
-        megaPassword,
-    );
-    void runProvisioning(!hasCustomInputs);
+    void runProvisioning(!hasManualInputs);
   };
 
   const handleCopyToken = async (tokenText: string) => {
@@ -257,8 +257,8 @@ export function AccountCreationPanel({
           <div className="flex-1 min-w-0">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <Rocket className="w-5 h-5 text-blue-600 dark:text-blue-400 shrink-0" />
-                <h2 className="text-xl font-display font-bold text-slate-900 dark:text-white">
+                <Rocket className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0" />
+                <h2 className="text-xl font-display font-bold text-rose-800 dark:text-rose-300">
                   Account Creation Center
                 </h2>
               </div>
@@ -318,17 +318,26 @@ export function AccountCreationPanel({
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="inline-flex items-center justify-center gap-2 px-5 py-3 bg-gradient-to-b from-emerald-500 to-emerald-600 hover:from-emerald-600 hover:to-emerald-700 disabled:opacity-60 text-white text-sm font-bold rounded-xl transition-all whitespace-nowrap shadow-sm cursor-pointer"
+                  className="inline-flex items-center justify-center gap-2 px-5 py-3 bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-sm font-bold rounded-xl transition-all whitespace-nowrap shadow-sm cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 focus-visible:ring-offset-2"
                 >
                   {submitting ? (
                     <>
                       <Loader2 className="w-4 h-4 animate-spin" />
-                      Creating...
+                      {hasManualInputs ? 'Saving...' : 'Creating...'}
                     </>
                   ) : (
                     <>
-                      <Play className="w-4 h-4 fill-current" />
-                      Start Account Creation
+                      {hasManualInputs ? (
+                        <>
+                          <Check className="w-4 h-4" />
+                          Save Account
+                        </>
+                      ) : (
+                        <>
+                          <Play className="w-4 h-4 fill-current" />
+                          Start Account Creation
+                        </>
+                      )}
                     </>
                   )}
                 </button>
@@ -417,7 +426,7 @@ export function AccountCreationPanel({
                     <button
                       type="button"
                       onClick={onOpenBulkImport}
-                      className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-700 dark:text-indigo-400 hover:text-indigo-900 dark:hover:text-indigo-300 cursor-pointer"
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-rose-700 dark:text-rose-400 hover:text-rose-900 dark:hover:text-rose-300 cursor-pointer"
                     >
                       <Upload className="w-3.5 h-3.5" />
                       Bulk Import CSV / Paste

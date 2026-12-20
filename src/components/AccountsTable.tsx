@@ -363,11 +363,11 @@ export function AccountsTable({
     >
       <div className="p-3 sm:px-3.5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <div className="w-7 h-7 rounded-lg bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+          <div           className="w-7 h-7 rounded-lg bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
             <List className="w-3.5 h-3.5" />
           </div>
           <div>
-            <h2 className="text-sm font-display font-bold text-slate-900 dark:text-white leading-tight">
+            <h2 className="text-sm font-display font-bold text-rose-800 dark:text-rose-300 leading-tight">
               Account Details
             </h2>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
@@ -397,7 +397,7 @@ export function AccountsTable({
             <button
               type="button"
               onClick={onOpenBulkImport}
-              className="inline-flex items-center gap-1 px-2 py-1.5 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+              className="inline-flex items-center gap-1 px-2 py-1.5 text-[11px] font-semibold text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 hover:bg-rose-100 dark:hover:bg-rose-900/60 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
             >
               <Upload className="w-3 h-3" />
               Import

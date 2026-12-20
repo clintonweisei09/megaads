@@ -34,6 +34,47 @@ test('parseBulkAccountsText skips emails already in workspace and supports quote
   assert.ok(res.invalid[0].error?.includes('Duplicate'));
 });
 
+test('parseBulkAccountsText maps reordered CSV headers and strips a UTF-8 BOM', () => {
+  const input = [
+    '\uFEFFIP Address,MegaPersonals Password,Username,MegaPersonals Email,Gmail Password,Gmail Address',
+    '198.51.100.12,MegaPass#123,operator_one,portal@example.com,GmailPass#123,mail@example.com',
+  ].join('\r\n');
+  const result = parseBulkAccountsText(input);
+
+  assert.equal(result.valid.length, 1);
+  assert.equal(result.valid[0].username, 'operator_one');
+  assert.equal(result.valid[0].gmailAddress, 'mail@example.com');
+  assert.equal(result.valid[0].gmailPassword, 'GmailPass#123');
+  assert.equal(result.valid[0].megaEmail, 'portal@example.com');
+  assert.equal(result.valid[0].megaPassword, 'MegaPass#123');
+  assert.equal(result.valid[0].associatedIp, '198.51.100.12');
+});
+
+test('parseBulkAccountsText imports common email-password CSV columns', () => {
+  const result = parseBulkAccountsText(
+    'Email Address,Password,IP Address\noperator@gmail.com,SecurePass#12,198.51.100.20',
+  );
+
+  assert.equal(result.valid.length, 1);
+  assert.equal(result.valid[0].gmailAddress, 'operator@gmail.com');
+  assert.equal(result.valid[0].megaEmail, 'operator@gmail.com');
+  assert.equal(result.valid[0].gmailPassword, 'SecurePass#12');
+  assert.equal(result.valid[0].megaPassword, 'SecurePass#12');
+  assert.equal(result.valid[0].associatedIp, '198.51.100.20');
+});
+
+test('parseBulkAccountsText allows MegaPersonals-only rows without Gmail columns', () => {
+  const result = parseBulkAccountsText(
+    'Username,MegaPersonals Email,MegaPersonals Password\noperator_one,portal@example.com,MegaPass#123',
+    { requireGmail: false },
+  );
+
+  assert.equal(result.valid.length, 1);
+  assert.equal(result.valid[0].gmailAddress, '');
+  assert.equal(result.valid[0].megaEmail, 'portal@example.com');
+  assert.equal(result.valid[0].megaPassword, 'MegaPass#123');
+});
+
 test('buildAccountsCsv escapes commas and quotes properly', () => {
   const csv = buildAccountsCsv([
     {

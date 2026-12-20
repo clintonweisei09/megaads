@@ -289,7 +289,7 @@ app.post('/api/provision/prepare', requireAuth, (req: AuthRequest, res) => {
         ? megaEmail.trim()
         : resolvedGmailBase;
 
-    if (!isValidEmail(resolvedGmailBase)) {
+    if (platform !== 'MegaPersonals Only' && !isValidEmail(resolvedGmailBase)) {
       res.status(400).json({ error: 'Please supply a valid existing authorized Gmail address.' });
       return;
     }

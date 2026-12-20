@@ -53,17 +53,72 @@ function detectDelimiter(line: string): string {
 
 function isHeaderRow(cells: string[]): boolean {
   if (cells.some((c) => c.includes('@'))) return false;
-  const joined = cells.join(' ').toLowerCase();
-  return (
-    (joined.includes('email') || joined.includes('gmail')) &&
-    (joined.includes('password') || joined.includes('pass') || joined.includes('user'))
-  );
+  const joined = cells.map(normalizeHeader).join(' ');
+  return /email|gmail|address/.test(joined) && /password|pass|user|login/.test(joined);
+}
+
+function normalizeHeader(value: string): string {
+  return value.replace(/^\uFEFF/, '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+function getHeaderMap(headers: string[]) {
+  const normalized = headers.map(normalizeHeader);
+  const find = (aliases: string[]) => {
+    const index = normalized.findIndex((header) => aliases.includes(header));
+    return index >= 0 ? index : undefined;
+  };
+  const emailIndex = find(['email', 'emailaddress', 'emailid', 'accountemail', 'loginemail']);
+  const passwordIndex = find(['password', 'pass', 'accountpassword', 'loginpassword']);
+  const gmailAddress = find([
+    'gmail',
+    'gmailaddress',
+    'gmailaccount',
+    'googleaccount',
+    'googleemail',
+    'googleaddress',
+  ]) ?? emailIndex;
+  const megaEmail = find([
+    'megaemail',
+    'megapersonalsemail',
+    'megapersonalsloginemail',
+    'megapersonalsaccount',
+    'portalemail',
+    'siteemail',
+  ]) ?? emailIndex ?? gmailAddress;
+
+  return {
+    username: find(['username', 'accountusername', 'user', 'accountname', 'loginname', 'handle']),
+    gmailAddress,
+    gmailPassword:
+      find([
+        'gmailpassword',
+        'gmailpasswordappcredential',
+        'gmailpass',
+        'googlepassword',
+        'googlepass',
+        'apppassword',
+      ]) ??
+      passwordIndex,
+    megaEmail,
+    megaPassword:
+      find([
+        'megapassword',
+        'megapass',
+        'megapersonalspassword',
+        'megapersonalsloginpassword',
+        'portalpassword',
+        'sitepassword',
+      ]) ??
+      passwordIndex,
+    associatedIp: find(['ip', 'ipaddress', 'associatedip']),
+  };
 }
 
 export function parseBulkAccountsText(
   text: string,
-  options?: { defaultIp?: string; existingEmails?: string[] },
+  options?: { defaultIp?: string; existingEmails?: string[]; requireGmail?: boolean },
 ): BulkImportResult {
+  const requireGmail = options?.requireGmail !== false;
   const defaultIp =
     options?.defaultIp && isValidIpAddress(options.defaultIp)
       ? options.defaultIp.trim()
@@ -72,10 +127,16 @@ export function parseBulkAccountsText(
     (options?.existingEmails ?? []).map((e) => e.trim().toLowerCase()).filter(Boolean),
   );
 
-  const rawLines = text
+  const rawLines = text.replace(/^\uFEFF/, '')
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter((l) => l.length > 0 && !l.startsWith('#'));
+  const firstLineCells = rawLines.length
+    ? splitCsvLine(rawLines[0], detectDelimiter(rawLines[0]))
+    : [];
+  const hasHeader = firstLineCells.length > 0 && isHeaderRow(firstLineCells);
+  const headerDelimiter = hasHeader ? detectDelimiter(rawLines[0]) : null;
+  const headerMap = hasHeader ? getHeaderMap(firstLineCells) : null;
 
   const valid: BulkImportCandidate[] = [];
   const invalid: BulkImportCandidate[] = [];
@@ -85,8 +146,9 @@ export function parseBulkAccountsText(
     const rowNumber = idx + 1;
     const delimiter = detectDelimiter(line);
     const cells = splitCsvLine(line, delimiter);
+    const rowHeaderMap = headerDelimiter === delimiter ? headerMap : null;
 
-    if (idx === 0 && isHeaderRow(cells)) {
+    if (idx === 0 && hasHeader) {
       continue;
     }
 
@@ -97,7 +159,15 @@ export function parseBulkAccountsText(
     let megaPassword = '';
     let associatedIp = defaultIp;
 
-    if (cells.length === 2) {
+    if (rowHeaderMap) {
+      const read = (column: number | undefined) => (column === undefined ? '' : cells[column] || '');
+      username = read(rowHeaderMap.username);
+      gmailAddress = read(rowHeaderMap.gmailAddress);
+      gmailPassword = read(rowHeaderMap.gmailPassword);
+      megaEmail = read(rowHeaderMap.megaEmail);
+      megaPassword = read(rowHeaderMap.megaPassword);
+      associatedIp = read(rowHeaderMap.associatedIp) || defaultIp;
+    } else if (cells.length === 2) {
       // email:password or email,password
       gmailAddress = cells[0];
       megaEmail = cells[0];
@@ -183,11 +253,11 @@ export function parseBulkAccountsText(
     const cleanIp = associatedIp.trim() || defaultIp;
 
     let error: string | undefined;
-    if (!isValidEmailFormat(cleanGmail)) {
+    if (requireGmail && !isValidEmailFormat(cleanGmail)) {
       error = `Invalid Gmail address "${cleanGmail}".`;
     } else if (!isValidEmailFormat(cleanMega)) {
       error = `Invalid MegaPersonals email "${cleanMega}".`;
-    } else if (cleanGmailPw.length < 6) {
+    } else if (requireGmail && cleanGmailPw.length < 6) {
       error = 'Password must be at least 6 characters.';
     } else if (cleanMegaPw.length < 6) {
       error = 'MegaPersonals password must be at least 6 characters.';
