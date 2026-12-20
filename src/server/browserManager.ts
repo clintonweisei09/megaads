@@ -286,8 +286,7 @@ class IsolatedBrowserManager {
         sessionStatus: 'Paused - Manual Verification',
         loginStatus: 'Challenge Detected',
         pageTitle,
-        statusMessage:
-          'Portal presented a security challenge. Complete the check directly in the interactive viewport below or open the link in a new browser tab.',
+        statusMessage: 'Portal presented a security challenge. Complete the check directly in the interactive viewport below.',
         screenshotBase64,
       };
     }
@@ -364,7 +363,7 @@ class IsolatedBrowserManager {
     let pageTitle = 'MegaPersonals Portal';
     let statusMessage = 'Isolated browser context initialized.';
     let screenshotBase64: string | null = null;
-    const entryUrl = hasSavedStorage ? OFFICIAL_POSTS_URL : OFFICIAL_PORTAL_URL;
+    const entryUrl = OFFICIAL_HOME_URL;
     let targetUrl = entryUrl;
 
     try {
@@ -373,17 +372,50 @@ class IsolatedBrowserManager {
         timeout: timeoutMs,
       });
       await page.waitForTimeout(450);
-      const filled = await this.fillLoginFieldsIfPresent(
+      let filled = await this.fillLoginFieldsIfPresent(
         page,
         params.megaEmail,
         params.megaPassword,
       );
+      if (!filled && !hasSavedStorage && params.megaPassword) {
+        await page.goto(OFFICIAL_PORTAL_URL, {
+          waitUntil: 'domcontentloaded',
+          timeout: timeoutMs,
+        });
+        await page.waitForTimeout(450);
+        filled = await this.fillLoginFieldsIfPresent(
+          page,
+          params.megaEmail,
+          params.megaPassword,
+        );
+      }
       const autoSubmitted =
         filled && Boolean(params.megaPassword)
           ? await this.submitLoginIfNoChallenge(page)
           : false;
+      let inspected = await this.inspectPageState(page, filled, autoSubmitted);
+      if (inspected.loginStatus === 'Authenticated') {
+        await this.persistStorageIfAuthenticated(
+          context,
+          params.ownerId,
+          params.accountId,
+          inspected.loginStatus,
+        );
+        await page.goto(OFFICIAL_HOME_URL, {
+          waitUntil: 'domcontentloaded',
+          timeout: timeoutMs,
+        });
+        await page.waitForTimeout(450);
+        inspected = await this.inspectPageState(page, filled, autoSubmitted);
+        if (inspected.sessionStatus === 'Active') {
+          inspected = {
+            ...inspected,
+            loginStatus: 'Authenticated',
+            statusMessage: 'Signed in to MegaPersonals; the homepage is open in the isolated browser.',
+          };
+        }
+      }
       targetUrl = page.url() || entryUrl;
-      const inspected = await this.inspectPageState(page, filled, autoSubmitted);
       sessionStatus = inspected.sessionStatus;
       loginStatus = inspected.loginStatus;
       pageTitle = inspected.pageTitle;
