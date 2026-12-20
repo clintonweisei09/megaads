@@ -387,6 +387,9 @@ export function LoginPage({
           </div>
         </div>
       </div>
+      <footer className="mt-4 text-[10px] text-slate-400 dark:text-slate-500">
+        system developed by clinton weisei
+      </footer>
     </div>
   );
 }

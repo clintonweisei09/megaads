@@ -482,7 +482,7 @@ export function AccountsTable({
       {selectedAccounts.length > 0 && (
         <div className="px-3.5 py-2 bg-blue-50 dark:bg-blue-950/60 border-b border-blue-200 dark:border-blue-800 flex flex-wrap items-center justify-between gap-2 text-[11px]">
           <span className="font-semibold text-blue-900 dark:text-blue-200">
-            {selectedAccounts.length} account{selectedAccounts.length === 1 ? '' : 's'} selected
+            Bulk actions · {selectedAccounts.length} account{selectedAccounts.length === 1 ? '' : 's'} selected
           </span>
           <div className="flex flex-wrap items-center gap-1.5">
             {onBulkUpdateStatus && (
@@ -506,6 +506,26 @@ export function AccountsTable({
                   className="px-2 py-1 bg-sky-600 hover:bg-sky-700 text-white font-semibold rounded"
                 >
                   Mark Paused
+                </button>
+                <button
+                  type="button"
+                  disabled={bulkBusy}
+                  onClick={() =>
+                    void runBulkAction(() => onBulkUpdateStatus(selectedAccounts, 'Pending'))
+                  }
+                  className="px-2 py-1 bg-amber-600 hover:bg-amber-700 text-white font-semibold rounded"
+                >
+                  Mark Pending
+                </button>
+                <button
+                  type="button"
+                  disabled={bulkBusy}
+                  onClick={() =>
+                    void runBulkAction(() => onBulkUpdateStatus(selectedAccounts, 'Disabled'))
+                  }
+                  className="px-2 py-1 bg-slate-600 hover:bg-slate-700 text-white font-semibold rounded"
+                >
+                  Mark Disabled
                 </button>
               </>
             )}

@@ -84,6 +84,16 @@ export function BrowserSessionModal({
     }
   }, [initialAdId, account, ads]);
 
+  useEffect(() => {
+    if (!session || session.sessionStatus !== 'Launching') return;
+    const timer = window.setInterval(() => {
+      void onRefresh(session).catch((err) => {
+        setInteractionError(err instanceof Error ? err.message : 'Unable to refresh session.');
+      });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [session, onRefresh]);
+
   const handleRefresh = async () => {
     if (!session) return;
     setRefreshing(true);
@@ -210,11 +220,13 @@ export function BrowserSessionModal({
         </div>
 
         <div className="p-4 sm:p-5 space-y-3 overflow-y-auto flex-1">
-          {launching && !session && (
+          {((launching && !session) || session?.sessionStatus === 'Launching') && (
             <div className="py-12 flex flex-col items-center justify-center text-center gap-3">
               <Loader2 className="w-8 h-8 text-blue-600 dark:text-blue-400 animate-spin" />
               <p className="text-sm font-medium text-slate-800 dark:text-slate-200">
-                Launching isolated Playwright browser context and navigating to MegaPersonals...
+                {session
+                  ? 'Isolated browser is open; connecting to MegaPersonals...'
+                  : 'Launching isolated browser and connecting to MegaPersonals...'}
               </p>
             </div>
           )}
@@ -229,7 +241,7 @@ export function BrowserSessionModal({
             </div>
           )}
 
-          {session && (
+          {session && session.sessionStatus !== 'Launching' && (
             <>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
                 <div className="bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2">

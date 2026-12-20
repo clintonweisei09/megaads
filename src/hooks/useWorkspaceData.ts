@@ -1255,6 +1255,28 @@ export function useWorkspaceData() {
         screenshotBase64: data.session.screenshotBase64 ?? session.screenshotBase64,
         updatedAtMs: data.session.updatedAtMs,
       };
+      if (user && updated.sessionStatus !== 'Launching') {
+        try {
+          await setDoc(
+            doc(db, 'browser_sessions', session.id),
+            {
+              ownerId: user.uid,
+              accountId: session.accountId,
+              megaEmail: session.megaEmail,
+              sessionStatus: updated.sessionStatus,
+              loginStatus: updated.loginStatus,
+              targetUrl: updated.targetUrl.slice(0, 512),
+              isolationProfile: session.isolationProfile,
+              updatedAt: serverTimestamp(),
+            },
+            { merge: true },
+          );
+        } catch (err) {
+          console.error('Unable to sync browser session status:', err);
+          setErrorBanner('Browser session is open, but its status could not be synchronized.');
+        }
+      }
+      if (updated.sessionStatus === 'Launching') return updated;
       setSessions((prev) => {
         const next = prev.map((item) => (item.id === session.id ? updated : item));
         if (!user) persistDemo({ sessions: next });

@@ -329,6 +329,94 @@ class IsolatedBrowserManager {
     };
   }
 
+  private async finishSessionLaunch(
+    record: LiveBrowserSession,
+    params: {
+      megaEmail: string;
+      megaPassword?: string;
+    },
+    timeoutMs: number,
+    hasSavedStorage: boolean,
+  ): Promise<void> {
+    const { context, page } = record;
+    try {
+      await page.goto(OFFICIAL_HOME_URL, {
+        waitUntil: 'domcontentloaded',
+        timeout: timeoutMs,
+      });
+      let filled = await this.fillLoginFieldsIfPresent(
+        page,
+        params.megaEmail,
+        params.megaPassword,
+      );
+      if (!filled && !hasSavedStorage && params.megaPassword) {
+        await page.goto(OFFICIAL_PORTAL_URL, {
+          waitUntil: 'domcontentloaded',
+          timeout: timeoutMs,
+        });
+        filled = await this.fillLoginFieldsIfPresent(
+          page,
+          params.megaEmail,
+          params.megaPassword,
+        );
+      }
+      const autoSubmitted =
+        filled && Boolean(params.megaPassword)
+          ? await this.submitLoginIfNoChallenge(page)
+          : false;
+      let inspected = await this.inspectPageState(page, filled, autoSubmitted);
+      if (inspected.loginStatus === 'Authenticated') {
+        await this.persistStorageIfAuthenticated(
+          context,
+          record.ownerId,
+          record.accountId,
+          inspected.loginStatus,
+        );
+        await page.goto(OFFICIAL_HOME_URL, {
+          waitUntil: 'domcontentloaded',
+          timeout: timeoutMs,
+        });
+        inspected = await this.inspectPageState(page, filled, autoSubmitted);
+        if (inspected.sessionStatus === 'Active') {
+          inspected = {
+            ...inspected,
+            loginStatus: 'Authenticated',
+            statusMessage: 'Signed in to MegaPersonals; the homepage is open in the isolated browser.',
+          };
+        }
+      }
+      if (this.sessions.get(record.sessionId) !== record) return;
+      record.targetUrl = page.url() || OFFICIAL_HOME_URL;
+      record.sessionStatus = inspected.sessionStatus;
+      record.loginStatus = inspected.loginStatus;
+      record.pageTitle = inspected.pageTitle;
+      record.statusMessage = inspected.statusMessage;
+      record.screenshotBase64 = inspected.screenshotBase64;
+      record.updatedAtMs = Date.now();
+      await this.persistStorageIfAuthenticated(
+        context,
+        record.ownerId,
+        record.accountId,
+        record.loginStatus,
+      );
+    } catch (error) {
+      if (this.sessions.get(record.sessionId) !== record) return;
+      const msg =
+        error instanceof Error ? error.message : 'Unable to reach official MegaPersonals portal.';
+      record.sessionStatus = 'Error';
+      record.loginStatus = 'Not Started';
+      record.pageTitle = 'Connection Notice';
+      record.statusMessage = `Isolated browser opened, but navigation failed: ${msg.slice(0, 180)}`;
+      try {
+        const buf = await page.screenshot({ type: 'png' });
+        record.screenshotBase64 = buf.toString('base64');
+      } catch {
+        record.screenshotBase64 = null;
+      }
+      record.updatedAtMs = Date.now();
+    }
+  }
+
   async openSession(params: {
     ownerId: string;
     accountId: string;
@@ -357,109 +445,26 @@ class IsolatedBrowserManager {
       ...(hasSavedStorage ? { storageState: storagePath } : {}),
     });
     const page = await context.newPage();
-
-    let sessionStatus: BrowserSessionStatus = 'Active';
-    let loginStatus: BrowserLoginStatus = 'Portal Loaded';
-    let pageTitle = 'MegaPersonals Portal';
-    let statusMessage = 'Isolated browser context initialized.';
-    let screenshotBase64: string | null = null;
-    const entryUrl = OFFICIAL_HOME_URL;
-    let targetUrl = entryUrl;
-
-    try {
-      await page.goto(entryUrl, {
-        waitUntil: 'domcontentloaded',
-        timeout: timeoutMs,
-      });
-      await page.waitForTimeout(450);
-      let filled = await this.fillLoginFieldsIfPresent(
-        page,
-        params.megaEmail,
-        params.megaPassword,
-      );
-      if (!filled && !hasSavedStorage && params.megaPassword) {
-        await page.goto(OFFICIAL_PORTAL_URL, {
-          waitUntil: 'domcontentloaded',
-          timeout: timeoutMs,
-        });
-        await page.waitForTimeout(450);
-        filled = await this.fillLoginFieldsIfPresent(
-          page,
-          params.megaEmail,
-          params.megaPassword,
-        );
-      }
-      const autoSubmitted =
-        filled && Boolean(params.megaPassword)
-          ? await this.submitLoginIfNoChallenge(page)
-          : false;
-      let inspected = await this.inspectPageState(page, filled, autoSubmitted);
-      if (inspected.loginStatus === 'Authenticated') {
-        await this.persistStorageIfAuthenticated(
-          context,
-          params.ownerId,
-          params.accountId,
-          inspected.loginStatus,
-        );
-        await page.goto(OFFICIAL_HOME_URL, {
-          waitUntil: 'domcontentloaded',
-          timeout: timeoutMs,
-        });
-        await page.waitForTimeout(450);
-        inspected = await this.inspectPageState(page, filled, autoSubmitted);
-        if (inspected.sessionStatus === 'Active') {
-          inspected = {
-            ...inspected,
-            loginStatus: 'Authenticated',
-            statusMessage: 'Signed in to MegaPersonals; the homepage is open in the isolated browser.',
-          };
-        }
-      }
-      targetUrl = page.url() || entryUrl;
-      sessionStatus = inspected.sessionStatus;
-      loginStatus = inspected.loginStatus;
-      pageTitle = inspected.pageTitle;
-      statusMessage = inspected.statusMessage;
-      screenshotBase64 = inspected.screenshotBase64;
-      await this.persistStorageIfAuthenticated(
-        context,
-        params.ownerId,
-        params.accountId,
-        loginStatus,
-      );
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : 'Unable to reach official MegaPersonals portal.';
-      sessionStatus = 'Error';
-      loginStatus = 'Not Started';
-      pageTitle = 'Connection Notice';
-      statusMessage = `Isolated browser opened, but navigation failed: ${msg.slice(0, 180)}`;
-      try {
-        const buf = await page.screenshot({ type: 'png' });
-        screenshotBase64 = buf.toString('base64');
-      } catch {
-        screenshotBase64 = null;
-      }
-    }
-
     const record: LiveBrowserSession = {
       sessionId,
       ownerId: params.ownerId,
       accountId: params.accountId,
       megaEmail: params.megaEmail,
       isolationProfile,
-      targetUrl,
-      sessionStatus,
-      loginStatus,
-      pageTitle,
-      statusMessage,
-      screenshotBase64,
+      targetUrl: OFFICIAL_HOME_URL,
+      sessionStatus: 'Launching',
+      loginStatus: 'Not Started',
+      pageTitle: 'Connecting to MegaPersonals',
+      statusMessage: 'Starting isolated browser and connecting to MegaPersonals.',
+      screenshotBase64: null,
       startedAtMs: now,
-      updatedAtMs: Date.now(),
+      updatedAtMs: now,
       context,
       page,
     };
 
     this.sessions.set(sessionId, record);
+    void this.finishSessionLaunch(record, params, timeoutMs, hasSavedStorage);
     return this.serialize(record);
   }
 
@@ -473,6 +478,9 @@ class IsolatedBrowserManager {
       return null;
     }
     if (record.sessionStatus === 'Closed') {
+      return this.serialize(record);
+    }
+    if (record.sessionStatus === 'Launching') {
       return this.serialize(record);
     }
 

@@ -693,6 +693,9 @@ function WorkspaceApp() {
             <span aria-hidden="true">·</span>
             <span>Authorized Account & Browser Manager</span>
           </div>
+          <span className="text-[10px] text-slate-400 dark:text-slate-500">
+            system developed by clinton weisei
+          </span>
           <div className="flex items-center gap-1.5 tabular-nums">
             <Calendar className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500" />
             <span>Workspace Synced: {new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</span>
