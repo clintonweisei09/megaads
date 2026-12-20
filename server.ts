@@ -22,7 +22,10 @@ import {
   isEncryptedPayload,
 } from './src/server/crypto.ts';
 import { browserManager, type BrowserInteractionAction } from './src/server/browserManager.ts';
-import { MAX_PROVISION_QUANTITY } from './src/utils/accountLogic.ts';
+import {
+  buildDemoEmailAddress,
+  MAX_PROVISION_QUANTITY,
+} from './src/utils/accountLogic.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -268,16 +271,21 @@ app.post('/api/provision/prepare', requireAuth, (req: AuthRequest, res) => {
     const operatorEmail = req.user?.email;
     const isOneClick = Boolean(oneClick);
     const isVerifiedExisting = Boolean(markVerified);
+    const hasProvidedGmail = typeof gmailAddress === 'string' && Boolean(gmailAddress.trim());
+    const hasProvidedMega = typeof megaEmail === 'string' && Boolean(megaEmail.trim());
+    const generatedDemoEmail = isOneClick && !hasProvidedGmail && !hasProvidedMega;
 
     const resolvedGmailBase =
-      typeof gmailAddress === 'string' && gmailAddress.trim()
+      hasProvidedGmail
         ? gmailAddress.trim()
-        : isOneClick && operatorEmail && isValidEmail(operatorEmail)
+        : generatedDemoEmail
+          ? 'demooperator@example.com'
+          : isOneClick && operatorEmail && isValidEmail(operatorEmail)
           ? operatorEmail
           : '';
 
     const resolvedMegaBase =
-      typeof megaEmail === 'string' && megaEmail.trim()
+      hasProvidedMega
         ? megaEmail.trim()
         : resolvedGmailBase;
 
@@ -307,6 +315,7 @@ app.post('/api/provision/prepare', requireAuth, (req: AuthRequest, res) => {
       const aliasSuffix = isOneClick || qty > 1 ? `+mp${batchTag}${idx + 1}` : '';
       const [gLocal, gDomain] = resolvedGmailBase.split('@');
       const [mLocal, mDomain] = resolvedMegaBase.split('@');
+      const demoEmail = buildDemoEmailAddress(batchTag, idx + 1);
 
       const gPass =
         typeof gmailPassword === 'string' && gmailPassword.length >= 4
@@ -327,9 +336,17 @@ app.post('/api/provision/prepare', requireAuth, (req: AuthRequest, res) => {
 
       return {
         username: accountUsername,
-        gmailAddress: aliasSuffix ? `${gLocal.split('+')[0]}${aliasSuffix}@${gDomain}` : resolvedGmailBase,
+        gmailAddress: generatedDemoEmail
+          ? demoEmail
+          : aliasSuffix
+            ? `${gLocal.split('+')[0]}${aliasSuffix}@${gDomain}`
+            : resolvedGmailBase,
         gmailPasswordEncrypted: encryptCredential(gPass),
-        megaEmail: aliasSuffix ? `${mLocal.split('+')[0]}${aliasSuffix}@${mDomain}` : resolvedMegaBase,
+        megaEmail: generatedDemoEmail
+          ? demoEmail
+          : aliasSuffix
+            ? `${mLocal.split('+')[0]}${aliasSuffix}@${mDomain}`
+            : resolvedMegaBase,
         megaPasswordEncrypted: encryptCredential(mPass),
         associatedIp: resolvedIp,
         generatedToken,
@@ -341,7 +358,9 @@ app.post('/api/provision/prepare', requireAuth, (req: AuthRequest, res) => {
           hasTokenRef || isVerifiedExisting
             ? ('Connected' as const)
             : ('Awaiting Verification' as const),
-        serviceMessage: isVerifiedExisting
+        serviceMessage: generatedDemoEmail
+          ? 'DEMO workspace record with a non-deliverable example.com email placeholder; no mailbox was created.'
+          : isVerifiedExisting
           ? 'Existing verified MegaPersonals account imported with encrypted credentials and unlimited token.'
           : isOneClick
             ? 'One-click authorized workspace profile prepared & encrypted with unlimited token. Open Browser to complete portal login.'

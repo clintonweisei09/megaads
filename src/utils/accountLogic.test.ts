@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildDemoEmailAddress,
   computeAccountStats,
   computeReportsSummary,
   filterAndSortAccounts,
@@ -25,6 +26,7 @@ test('demo account emails use punctuation-free example.com placeholders', () => 
     assert.match(account.gmailAddress, /^[a-z0-9]+@example\.com$/);
     assert.match(account.megaEmail, /^[a-z0-9]+@example\.com$/);
   }
+  assert.equal(buildDemoEmailAddress('308', 2), 'demooperatormp3082@example.com');
 });
 
 test('filterAndSortAccounts filters by search query, username, token, and status', () => {

@@ -37,6 +37,7 @@ import type {
 } from '../types.ts';
 import {
   buildAutoQueuedAdDraft,
+  buildDemoEmailAddress,
   deriveDefaultTokenBalance,
   getAccountTokenBalance,
 } from '../utils/accountLogic.ts';
@@ -627,6 +628,12 @@ export function useWorkspaceData() {
     }) => {
       setErrorBanner(null);
       const shouldAutoQueue = input.autoQueueAd !== false;
+      const isGeneratedDemoRecord = Boolean(
+        user &&
+          input.oneClick &&
+          !input.gmailAddress?.trim() &&
+          !input.megaEmail?.trim(),
+      );
       const maxNum = accounts.reduce((m, a) => Math.max(m, a.accountNumber), 0);
 
       if (user) {
@@ -674,7 +681,7 @@ export function useWorkspaceData() {
               tokenBalance: initialBalance,
               accountStatus: item.accountStatus,
               verificationStatus: item.verificationStatus,
-              isDemo: false,
+              isDemo: isGeneratedDemoRecord,
               notes: item.serviceMessage.slice(0, 500),
               createdAt: serverTimestamp(),
               updatedAt: serverTimestamp(),
@@ -700,7 +707,7 @@ export function useWorkspaceData() {
               availableQuota: 999999999,
               expiresAt: 'Never',
               status: 'Active',
-              isDemo: false,
+              isDemo: isGeneratedDemoRecord,
               createdAt: serverTimestamp(),
               updatedAt: serverTimestamp(),
             });
@@ -798,7 +805,7 @@ export function useWorkspaceData() {
         const [mL, mD] = baseMega.split('@');
         const accId = makeDocId('demo_acc');
         const resolvedUsername = input.quantity > 1 ? `${baseUsername}_${i + 1}` : baseUsername;
-        const generatedEmail = `demooperator${suffix || `mp${tag}`}@example.com`;
+        const generatedEmail = buildDemoEmailAddress(tag, i + 1);
         const resolvedGmail = generatedDemoEmail
           ? generatedEmail
           : suffix

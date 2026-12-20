@@ -155,6 +155,10 @@ export interface ProvisionFormInput {
 
 export const MAX_PROVISION_QUANTITY = 100;
 
+export function buildDemoEmailAddress(batchTag: string | number, sequence: number): string {
+  return `demooperatormp${batchTag}${sequence}@example.com`;
+}
+
 export function validateProvisionInput(input: ProvisionFormInput): string | null {
   if (
     !Number.isInteger(input.quantity) ||
