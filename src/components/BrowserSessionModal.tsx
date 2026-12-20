@@ -6,7 +6,6 @@ import {
   CheckCircle2,
   Copy,
   CornerDownLeft,
-  ExternalLink,
   FileText,
   Globe,
   KeyRound,
@@ -176,8 +175,6 @@ export function BrowserSessionModal({
     }
   };
 
-  const portalLinkUrl = session?.targetUrl || 'https://megapersonals.eu/users/auth/login';
-
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/65 flex items-center justify-center p-3 sm:p-4">
       <div
@@ -201,15 +198,6 @@ export function BrowserSessionModal({
             </div>
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            <a
-              href={portalLinkUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors"
-            >
-              <ExternalLink className="w-3.5 h-3.5" />
-              Open in Browser Tab
-            </a>
             <button
               type="button"
               onClick={onDismiss}
