@@ -45,6 +45,8 @@ export function LoginPage({
   const [submitting, setSubmitting] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [authServerUnavailable, setAuthServerUnavailable] = useState(false);
+  const isGitHubPages = window.location.hostname.endsWith('.github.io');
 
   useEffect(() => {
     let cancelled = false;
@@ -60,7 +62,11 @@ export function LoginPage({
       })
       .catch(() => {
         if (!cancelled) {
-          setErrorMsg('Unable to reach the authentication server. Please refresh and try again.');
+          if (isGitHubPages) {
+            setAuthServerUnavailable(true);
+          } else {
+            setErrorMsg('Unable to reach the authentication server. Please refresh and try again.');
+          }
         }
       })
       .finally(() => {
@@ -127,7 +133,11 @@ export function LoginPage({
         expiresAt: typeof data.expiresAt === 'number' ? data.expiresAt : Date.now() + 12 * 3600 * 1000,
       });
     } catch {
-      setErrorMsg('Network error while signing in. Please try again.');
+      if (isGitHubPages) {
+        setAuthServerUnavailable(true);
+      } else {
+        setErrorMsg('Network error while signing in. Please try again.');
+      }
     } finally {
       setSubmitting(false);
     }
@@ -220,6 +230,18 @@ export function LoginPage({
               <div className="py-10 flex items-center justify-center gap-2 text-sm text-slate-500 dark:text-slate-400">
                 <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
                 <span>Checking authentication status...</span>
+              </div>
+            ) : authServerUnavailable ? (
+              <div
+                role="status"
+                className="flex items-start gap-2 text-xs text-blue-800 dark:text-blue-200 bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 rounded-xl px-3.5 py-3"
+              >
+                <Globe className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
+                <span>
+                  Super Admin sign-in is unavailable on GitHub Pages because it only hosts static
+                  files and cannot run the authentication server. Open this app on a server-backed
+                  deployment to sign in.
+                </span>
               </div>
             ) : (
               <form onSubmit={handleSubmit} className="space-y-4">
