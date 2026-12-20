@@ -24,7 +24,7 @@ import type {
   ManagedAccount,
   PlatformType,
 } from '../types.ts';
-import { validateProvisionInput } from '../utils/accountLogic.ts';
+import { MAX_PROVISION_QUANTITY, validateProvisionInput } from '../utils/accountLogic.ts';
 import { AD_CATEGORIES, US_STATES_CATALOG } from '../utils/locations.ts';
 
 interface AccountCreationPanelProps {
@@ -307,7 +307,7 @@ export function AccountCreationPanel({
                     onChange={(e) => setQuantity(Number(e.target.value))}
                     className="w-full text-[13px] font-medium text-slate-900 dark:text-slate-100 bg-transparent dark:bg-slate-800 focus:outline-none tabular-nums"
                   >
-                    {[1, 2, 3, 4, 5, 10].map((qty) => (
+                    {Array.from({ length: MAX_PROVISION_QUANTITY }, (_, index) => index + 1).map((qty) => (
                       <option key={qty} value={qty}>
                         {qty} {qty === 1 ? 'Account' : 'Accounts'}
                       </option>

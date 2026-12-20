@@ -153,9 +153,15 @@ export interface ProvisionFormInput {
   associatedIp: string;
 }
 
+export const MAX_PROVISION_QUANTITY = 100;
+
 export function validateProvisionInput(input: ProvisionFormInput): string | null {
-  if (!Number.isInteger(input.quantity) || input.quantity < 1 || input.quantity > 10) {
-    return 'Account quantity must be between 1 and 10.';
+  if (
+    !Number.isInteger(input.quantity) ||
+    input.quantity < 1 ||
+    input.quantity > MAX_PROVISION_QUANTITY
+  ) {
+    return `Account quantity must be between 1 and ${MAX_PROVISION_QUANTITY}.`;
   }
   if (!isValidEmailFormat(input.gmailAddress)) {
     return 'Enter a valid existing authorized Gmail address.';

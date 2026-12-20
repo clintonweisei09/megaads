@@ -5,6 +5,7 @@ import {
   computeReportsSummary,
   filterAndSortAccounts,
   paginateItems,
+  type ProvisionFormInput,
   validateAdvertisementInput,
   validateProvisionInput,
   validateTokenInput,
@@ -72,7 +73,7 @@ test('validateProvisionInput rejects invalid emails, IPs, and quantity bounds', 
   });
   assert.ok(badIp);
 
-  const valid = validateProvisionInput({
+  const validInput: ProvisionFormInput = {
     platform: 'MegaPersonals + Gmail',
     quantity: 2,
     gmailAddress: 'valid@gmail.com',
@@ -80,8 +81,13 @@ test('validateProvisionInput rejects invalid emails, IPs, and quantity bounds', 
     megaEmail: 'valid@example.com',
     megaPassword: 'Password123!',
     associatedIp: '198.51.100.10',
-  });
-  assert.equal(valid, null);
+  };
+  assert.equal(validateProvisionInput(validInput), null);
+  assert.equal(validateProvisionInput({ ...validInput, quantity: 100 }), null);
+  assert.equal(
+    validateProvisionInput({ ...validInput, quantity: 101 }),
+    'Account quantity must be between 1 and 100.',
+  );
 });
 
 test('validateAdvertisementInput and validateTokenInput enforce required fields', () => {

@@ -22,6 +22,7 @@ import {
   isEncryptedPayload,
 } from './src/server/crypto.ts';
 import { browserManager, type BrowserInteractionAction } from './src/server/browserManager.ts';
+import { MAX_PROVISION_QUANTITY } from './src/utils/accountLogic.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -257,8 +258,10 @@ app.post('/api/provision/prepare', requireAuth, (req: AuthRequest, res) => {
     }
 
     const qty = Number(quantity);
-    if (!Number.isInteger(qty) || qty < 1 || qty > 10) {
-      res.status(400).json({ error: 'Account quantity must be an integer between 1 and 10.' });
+    if (!Number.isInteger(qty) || qty < 1 || qty > MAX_PROVISION_QUANTITY) {
+      res.status(400).json({
+        error: `Account quantity must be an integer between 1 and ${MAX_PROVISION_QUANTITY}.`,
+      });
       return;
     }
 
