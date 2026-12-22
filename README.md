@@ -29,4 +29,6 @@ View your app in AI Studio: https://ai.studio/apps/07aade53-9cd8-4c19-884c-06b69
 
 The Super Admin workspace saves account records to the configured Firebase Firestore database. In Render, set `FIREBASE_SERVICE_ACCOUNT_JSON` to a service-account JSON key for the same Firebase project, then set `CLIENT_VIEWER_USERNAME` and `CLIENT_VIEWER_PASSWORD` for a separate, read-only client login. Keep these values in Render's environment settings, not in source control or chat.
 
+For the Super Admin's one-account quick setup, optionally set `DEFAULT_ACCOUNT_USERNAME`, `DEFAULT_ACCOUNT_EMAIL`, and `DEFAULT_ACCOUNT_PASSWORD` in Render. These values are returned only to an authenticated Super Admin when starting a single account; the password must never be committed to source control or shared in chat.
+
 The Client Viewer can inspect account details and reveal stored credentials, but cannot create or modify records. Account passwords are encrypted with `CREDENTIAL_ENCRYPTION_KEY` before they are stored; keep that Render secret stable so existing credentials remain decryptable.

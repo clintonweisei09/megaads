@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Bell,
@@ -43,6 +43,7 @@ import type {
   AccountStatus,
   AdvertisementRecord,
   BrowserSessionRecord,
+  DefaultAccountProfile,
   ManagedAccount,
   NavSection,
 } from './types.ts';
@@ -135,6 +136,48 @@ function WorkspaceApp() {
     revokeTokenReference,
     saveSettings,
   } = useWorkspaceData(adminSession);
+
+  const loadDefaultAccountProfile = useCallback(async (): Promise<DefaultAccountProfile> => {
+    if (adminSession?.role !== 'super_admin') {
+      throw new Error('Super Admin access is required to load default account credentials.');
+    }
+
+    const response = await fetch('/api/admin/account-defaults', {
+      headers: { Authorization: `Bearer ${adminSession.token}` },
+      cache: 'no-store',
+    });
+    let payload: unknown;
+    try {
+      payload = await response.json();
+    } catch {
+      throw new Error('Could not read the default account settings response.');
+    }
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      throw new Error('The default account settings response is invalid.');
+    }
+
+    const data = payload as Record<string, unknown>;
+    if (!response.ok) {
+      throw new Error(
+        typeof data['error'] === 'string'
+          ? data['error']
+          : 'Could not load default account credentials.',
+      );
+    }
+    if (
+      typeof data['username'] !== 'string' ||
+      typeof data['email'] !== 'string' ||
+      typeof data['password'] !== 'string'
+    ) {
+      throw new Error('The default account settings are incomplete.');
+    }
+
+    return {
+      username: data['username'],
+      email: data['email'],
+      password: data['password'],
+    };
+  }, [adminSession]);
 
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     try {
@@ -559,6 +602,9 @@ function WorkspaceApp() {
                 onOpenBrowserForAccount={(acc, ad) => void handleOpenBrowser(acc, ad)}
                 onOpenAdManager={() => setActiveSection('advertisements')}
                 onOpenBulkImport={() => setBulkImportOpen(true)}
+                onLoadDefaultAccountProfile={
+                  adminSession?.role === 'super_admin' ? loadDefaultAccountProfile : undefined
+                }
                 hasAccounts={accounts.length > 0}
                 compact
                 sharedStorage={adminSession?.role === 'super_admin'}
@@ -651,6 +697,9 @@ function WorkspaceApp() {
                 onOpenBrowserForAccount={(acc, ad) => void handleOpenBrowser(acc, ad)}
                 onOpenAdManager={() => setActiveSection('advertisements')}
                 onOpenBulkImport={() => setBulkImportOpen(true)}
+                onLoadDefaultAccountProfile={
+                  adminSession?.role === 'super_admin' ? loadDefaultAccountProfile : undefined
+                }
                 sharedStorage={adminSession?.role === 'super_admin'}
               />
               <AccountsTable

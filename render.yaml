@@ -23,6 +23,12 @@ services:
         sync: false
       - key: FIREBASE_SERVICE_ACCOUNT_JSON
         sync: false
+      - key: DEFAULT_ACCOUNT_USERNAME
+        sync: false
+      - key: DEFAULT_ACCOUNT_EMAIL
+        sync: false
+      - key: DEFAULT_ACCOUNT_PASSWORD
+        sync: false
       - key: ADMIN_SESSION_SECRET
         generateValue: true
       - key: CREDENTIAL_ENCRYPTION_KEY

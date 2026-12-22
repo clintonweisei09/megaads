@@ -21,6 +21,7 @@ import {
 import type {
   AdvertisementRecord,
   ApiTokenRecord,
+  DefaultAccountProfile,
   ManagedAccount,
   PlatformType,
 } from '../types.ts';
@@ -53,6 +54,7 @@ interface AccountCreationPanelProps {
   onOpenBrowserForAccount?: (account: ManagedAccount, queuedAd?: AdvertisementRecord) => void;
   onOpenAdManager?: () => void;
   onOpenBulkImport?: () => void;
+  onLoadDefaultAccountProfile?: () => Promise<DefaultAccountProfile>;
   hasAccounts?: boolean;
   compact?: boolean;
   sharedStorage?: boolean;
@@ -98,6 +100,7 @@ export function AccountCreationPanel({
   onOpenBrowserForAccount,
   onOpenAdManager,
   onOpenBulkImport,
+  onLoadDefaultAccountProfile,
   hasAccounts = false,
   compact = false,
   sharedStorage = false,
@@ -125,7 +128,6 @@ export function AccountCreationPanel({
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [lastCreatedProfile, setLastCreatedProfile] = useState<{
     account: ManagedAccount;
-    passwordPreview?: string;
     queuedAdCount: number;
   } | null>(null);
   const [copiedToken, setCopiedToken] = useState(false);
@@ -148,15 +150,22 @@ export function AccountCreationPanel({
       megaPassword,
   );
 
-  const runProvisioning = async (oneClick: boolean) => {
+  const runProvisioning = async (
+    oneClick: boolean,
+    defaultProfile?: DefaultAccountProfile,
+  ) => {
     setErrorMsg(null);
     setSuccessMsg(null);
 
     if (!oneClick) {
-      const resolvedGmail = gmailAddress.trim() || megaEmail.trim();
-      const resolvedMega = megaEmail.trim() || gmailAddress.trim();
-      const resolvedGmailPw = gmailPassword || megaPassword;
-      const resolvedMegaPw = megaPassword || gmailPassword;
+      const resolvedGmail =
+        gmailAddress.trim() || megaEmail.trim() || defaultProfile?.email || '';
+      const resolvedMega =
+        megaEmail.trim() || gmailAddress.trim() || defaultProfile?.email || '';
+      const resolvedGmailPw =
+        gmailPassword || megaPassword || defaultProfile?.password || '';
+      const resolvedMegaPw =
+        megaPassword || gmailPassword || defaultProfile?.password || '';
       const validationError = validateProvisionInput({
         platform,
         quantity,
@@ -180,18 +189,25 @@ export function AccountCreationPanel({
       await new Promise((r) => setTimeout(r, 120));
       setProgressStep(3);
 
-      const enteredPw = megaPassword || gmailPassword || undefined;
+      const resolvedGmailAddress =
+        gmailAddress.trim() || megaEmail.trim() || defaultProfile?.email || undefined;
+      const resolvedMegaEmail =
+        megaEmail.trim() || gmailAddress.trim() || defaultProfile?.email || undefined;
+      const resolvedGmailPassword =
+        gmailPassword || megaPassword || defaultProfile?.password || undefined;
+      const resolvedMegaPassword =
+        megaPassword || gmailPassword || defaultProfile?.password || undefined;
       const resolvedAdState = adState || undefined;
       const resolvedAdCity = adState && adCity ? adCity : undefined;
       const shouldAutoQueueAd = autoQueueAd && !sharedStorage;
       const created = await onProvision({
         platform,
         quantity,
-        username: username.trim() || undefined,
-        gmailAddress: (gmailAddress.trim() || megaEmail.trim()) || undefined,
-        gmailPassword: (gmailPassword || megaPassword) || undefined,
-        megaEmail: (megaEmail.trim() || gmailAddress.trim()) || undefined,
-        megaPassword: (megaPassword || gmailPassword) || undefined,
+        username: username.trim() || defaultProfile?.username || undefined,
+        gmailAddress: resolvedGmailAddress,
+        gmailPassword: resolvedGmailPassword,
+        megaEmail: resolvedMegaEmail,
+        megaPassword: resolvedMegaPassword,
         associatedIp: associatedIp.trim() || undefined,
         authorizedTokenRef: authorizedTokenRef || undefined,
         oneClick,
@@ -206,7 +222,6 @@ export function AccountCreationPanel({
       if (created[0]) {
         setLastCreatedProfile({
           account: created[0],
-          passwordPreview: enteredPw,
           queuedAdCount: shouldAutoQueueAd ? created.length : 0,
         });
       }
@@ -231,6 +246,26 @@ export function AccountCreationPanel({
 
   const handleFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!hasManualInputs && quantity === 1 && onLoadDefaultAccountProfile) {
+      setErrorMsg(null);
+      setSuccessMsg(null);
+      setSubmitting(true);
+      void (async () => {
+        try {
+          const defaultProfile = await onLoadDefaultAccountProfile();
+          await runProvisioning(false, defaultProfile);
+        } catch (error) {
+          setErrorMsg(
+            error instanceof Error
+              ? error.message
+              : 'Could not load default account credentials.',
+          );
+        } finally {
+          setSubmitting(false);
+        }
+      })();
+      return;
+    }
     void runProvisioning(!hasManualInputs);
   };
 

@@ -21,6 +21,12 @@ export interface AdminSession {
   expiresAt: number;
 }
 
+export interface DefaultAccountProfile {
+  username: string;
+  email: string;
+  password: string;
+}
+
 export type AccountStatus = 'Active' | 'Pending' | 'Paused' | 'Failed' | 'Disabled';
 
 export type VerificationStatus =

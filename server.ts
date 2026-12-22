@@ -27,6 +27,7 @@ import {
   isDecryptAuthError,
   isEncryptedPayload,
 } from './src/server/crypto.ts';
+import { readDefaultAccountProfile } from './src/server/defaultAccountProfile.ts';
 import { browserManager, type BrowserInteractionAction } from './src/server/browserManager.ts';
 import {
   buildDemoEmailAddress,
@@ -522,6 +523,28 @@ app.post('/api/provision/prepare', requireAuth, async (req: AuthRequest, res) =>
     console.error('Provision preparation error:', error);
     res.status(500).json({ error: 'Failed to prepare authorized account setup.' });
   }
+});
+
+app.get('/api/admin/account-defaults', requireAuth, (req: AuthRequest, res) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  if (!hasPortalRole(req.user, 'super_admin')) {
+    res.status(403).json({ error: 'Super Admin access is required.' });
+    return;
+  }
+
+  const config = readDefaultAccountProfile();
+  if (config.status === 'not-configured') {
+    res.status(503).json({
+      error: 'Default account credentials are not configured in Render.',
+    });
+    return;
+  }
+  if (config.status === 'invalid') {
+    res.status(503).json({ error: config.error });
+    return;
+  }
+
+  res.json(config.profile);
 });
 
 app.get('/api/admin/accounts', requireAuth, async (req: AuthRequest, res) => {
