@@ -191,7 +191,7 @@ export function BrowserSessionModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="browser-modal-title"
-        className="bg-white dark:bg-slate-900 rounded-xl max-w-4xl w-full border border-slate-200 dark:border-slate-800 shadow-xl overflow-hidden max-h-[95vh] flex flex-col"
+        className="bg-white dark:bg-slate-900 rounded-xl max-w-[96vw] w-full border border-slate-200 dark:border-slate-800 shadow-xl overflow-hidden max-h-[98vh] flex flex-col"
       >
         <div className="flex items-center justify-between px-5 py-3.5 bg-[#0F1E36] text-white shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -456,7 +456,7 @@ export function BrowserSessionModal({
                     alt={`Isolated browser viewport for ${session.megaEmail}`}
                     onClick={handleViewportClick}
                     referrerPolicy="no-referrer"
-                    className={`w-full max-h-[380px] object-contain bg-white ${
+                    className={`w-full max-h-[70vh] object-contain bg-white ${
                       onInteract && session.sessionStatus !== 'Closed' ? 'cursor-crosshair' : ''
                     }`}
                   />
