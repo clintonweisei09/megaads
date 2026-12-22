@@ -1,12 +1,9 @@
 {
-  "projectId": "gen-lang-client-0974220692",
-  "appId": "1:976135701993:web:37b16f51bf559e94773778",
-  "apiKey": "AIzaSyBaW-py4436p8DB7aCAutXf7wFzgn-_LR0",
-  "authDomain": "gen-lang-client-0974220692.firebaseapp.com",
-  "firestoreDatabaseId": "ai-studio-07aade53-9cd8-4c19-884c-06b697c1a4bd",
-  "storageBucket": "gen-lang-client-0974220692.firebasestorage.app",
-  "messagingSenderId": "976135701993",
-  "measurementId": "",
-  "oAuthClientId": "976135701993-91jvq51e1h8pgqrr9is7gk6bfa5lp0lh.apps.googleusercontent.com",
-  "recaptchaSiteKey": ""
+  "projectId": "megapersonals-automation",
+  "appId": "1:868330321764:web:7ec451006d934262426c71",
+  "apiKey": "AIzaSyC2HCOcFwBQKxFh4436Px5bwpdP-PR4fSQ",
+  "authDomain": "megapersonals-automation.firebaseapp.com",
+  "firestoreDatabaseId": "(default)",
+  "storageBucket": "megapersonals-automation.firebasestorage.app",
+  "messagingSenderId": "868330321764"
 }
