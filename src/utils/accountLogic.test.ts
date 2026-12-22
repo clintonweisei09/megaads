@@ -5,6 +5,7 @@ import {
   computeAccountStats,
   computeReportsSummary,
   filterAndSortAccounts,
+  isValidIpOrProxyAddress,
   paginateItems,
   type ProvisionFormInput,
   validateAdvertisementInput,
@@ -92,6 +93,9 @@ test('validateProvisionInput rejects invalid emails, IPs, and quantity bounds', 
     associatedIp: '198.51.100.10',
   };
   assert.equal(validateProvisionInput(validInput), null);
+  assert.equal(isValidIpOrProxyAddress('http://proxy.example:8080'), true);
+  assert.equal(isValidIpOrProxyAddress('socks5://proxy.example:1080'), true);
+  assert.equal(isValidIpOrProxyAddress('http://user:pass@proxy.example:8080'), false);
   assert.equal(validateProvisionInput({ ...validInput, quantity: 100 }), null);
   assert.equal(
     validateProvisionInput({ ...validInput, quantity: 101 }),

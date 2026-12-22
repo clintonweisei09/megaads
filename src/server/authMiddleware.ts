@@ -1,23 +1,58 @@
 import type { NextFunction, Request, Response } from 'express';
-import { getApp, getApps, initializeApp } from 'firebase-admin/app';
+import { cert, getApp, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth, type DecodedIdToken } from 'firebase-admin/auth';
+import { getFirestore, type Firestore } from 'firebase-admin/firestore';
 import firebaseConfig from '../../firebase-applet-config.json' with { type: 'json' };
 import { verifyAdminSessionToken } from './adminAuth.ts';
 
+function loadServiceAccount() {
+  const raw = process.env['FIREBASE_SERVICE_ACCOUNT_JSON']?.trim();
+  if (!raw) return null;
+
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = JSON.parse(raw) as Record<string, unknown>;
+  } catch {
+    throw new Error('FIREBASE_SERVICE_ACCOUNT_JSON must contain valid service-account JSON.');
+  }
+
+  const projectId = parsed['project_id'];
+  const clientEmail = parsed['client_email'];
+  const privateKey = parsed['private_key'];
+  if (
+    projectId !== firebaseConfig.projectId ||
+    typeof clientEmail !== 'string' ||
+    typeof privateKey !== 'string'
+  ) {
+    throw new Error('FIREBASE_SERVICE_ACCOUNT_JSON must match the configured Firebase project.');
+  }
+
+  return {
+    projectId,
+    clientEmail,
+    privateKey: privateKey.replace(/\\n/g, '\n'),
+  };
+}
+
+const serviceAccount = loadServiceAccount();
 const adminApp = getApps().length
   ? getApp()
   : initializeApp({
       projectId: firebaseConfig.projectId,
+      ...(serviceAccount ? { credential: cert(serviceAccount) } : {}),
     });
 
 export const adminAuth = getAuth(adminApp);
+export const adminFirestore: Firestore | null = serviceAccount
+  ? getFirestore(adminApp, firebaseConfig.firestoreDatabaseId)
+  : null;
 
 export type AuthenticatedUser =
   | DecodedIdToken
   | {
       uid: string;
       email: string;
-      role: 'super_admin';
+      role: 'super_admin' | 'client_viewer';
       username: string;
     };
 
@@ -51,7 +86,7 @@ export async function requireAuth(
     req.user = {
       uid: adminPayload.sub,
       email: `${adminPayload.username.toLowerCase()}@local.admin`,
-      role: 'super_admin',
+      role: adminPayload.role,
       username: adminPayload.username,
     };
     next();

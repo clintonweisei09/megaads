@@ -28,7 +28,7 @@ import {
 import { BrowserSessionModal } from './components/BrowserSessionModal.tsx';
 import { BulkImportModal } from './components/BulkImportModal.tsx';
 import { LoginModal } from './components/LoginModal.tsx';
-import { LoginPage, type SuperAdminSession } from './components/LoginPage.tsx';
+import { LoginPage } from './components/LoginPage.tsx';
 import { AdvertisementManagerPage } from './components/AdvertisementManagerPage.tsx';
 import { TokenManagementPage } from './components/TokenManagementPage.tsx';
 import { HistoryPage } from './components/HistoryPage.tsx';
@@ -39,6 +39,7 @@ import {
 } from './components/SettingsReportsHelp.tsx';
 import { useWorkspaceData } from './hooks/useWorkspaceData.ts';
 import type {
+  AdminSession,
   AccountStatus,
   AdvertisementRecord,
   BrowserSessionRecord,
@@ -88,6 +89,7 @@ const SECTION_TITLES: Record<NavSection, { title: string; accent?: string; subti
 };
 
 function WorkspaceApp() {
+  const [adminSession, setAdminSession] = useState<AdminSession | null>(null);
   const {
     user,
     authReady,
@@ -132,7 +134,7 @@ function WorkspaceApp() {
     createTokenReference,
     revokeTokenReference,
     saveSettings,
-  } = useWorkspaceData();
+  } = useWorkspaceData(adminSession);
 
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     try {
@@ -165,8 +167,6 @@ function WorkspaceApp() {
   const [deletingAccount, setDeletingAccount] = useState<ManagedAccount | null>(null);
   const [loginModalOpen, setLoginModalOpen] = useState(false);
   const [bulkImportOpen, setBulkImportOpen] = useState(false);
-  const [adminSession, setAdminSession] = useState<SuperAdminSession | null>(null);
-
   useEffect(() => {
     if (!adminSession) return;
     const remainingMs = adminSession.expiresAt - Date.now();
@@ -324,6 +324,56 @@ function WorkspaceApp() {
           await signInWithGoogle();
         }}
       />
+    );
+  }
+
+  if (adminSession?.role === 'client_viewer') {
+    return (
+      <div className="min-h-screen bg-[#F3F7FC] dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+        <header className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-4 sm:px-6 py-4 flex items-center justify-between gap-4">
+          <div>
+            <h1 className="font-display font-bold text-lg">Client Account Review</h1>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Saved account details · Passwords are masked until revealed
+            </p>
+          </div>
+          <div className="flex items-center gap-3">
+            <span className="hidden sm:inline text-xs text-slate-600 dark:text-slate-300">
+              {adminSession.username} · Client Viewer
+            </span>
+            <button
+              type="button"
+              onClick={() => void handleSignOut()}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-lg"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              Sign Out
+            </button>
+          </div>
+        </header>
+        <main className="p-3 sm:p-5 lg:p-6 max-w-[1600px] mx-auto space-y-4">
+          {errorBanner && (
+            <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+              {errorBanner}
+            </div>
+          )}
+          <AccountsTable
+            accounts={accounts}
+            loading={loading}
+            rowsPerPage={settings.rowsPerPage}
+            maskByDefault
+            statusFilter={statusFilter}
+            onStatusFilterChange={setStatusFilter}
+            onRefresh={() => void refreshWorkspace()}
+            onRevealPasswords={revealPasswords}
+            onOpenBrowser={() => undefined}
+            onViewDetails={() => undefined}
+            onEdit={() => undefined}
+            onDelete={() => undefined}
+            readOnly
+          />
+        </main>
+      </div>
     );
   }
 
@@ -503,7 +553,7 @@ function WorkspaceApp() {
                 defaultPlatform={settings.defaultPlatform}
                 tokens={tokens}
                 ads={ads}
-                isAuthenticated={Boolean(user)}
+                isAuthenticated={Boolean(user || adminSession)}
                 onProvision={provisionAccounts}
                 onOpenAutoLoginBrowser={handleAutoLoginLatest}
                 onOpenBrowserForAccount={(acc, ad) => void handleOpenBrowser(acc, ad)}
@@ -511,6 +561,7 @@ function WorkspaceApp() {
                 onOpenBulkImport={() => setBulkImportOpen(true)}
                 hasAccounts={accounts.length > 0}
                 compact
+                sharedStorage={adminSession?.role === 'super_admin'}
               />
 
               <StatCards stats={stats} loading={loading} />
@@ -595,11 +646,12 @@ function WorkspaceApp() {
                 defaultPlatform={settings.defaultPlatform}
                 tokens={tokens}
                 ads={ads}
-                isAuthenticated={Boolean(user)}
+                isAuthenticated={Boolean(user || adminSession)}
                 onProvision={provisionAccounts}
                 onOpenBrowserForAccount={(acc, ad) => void handleOpenBrowser(acc, ad)}
                 onOpenAdManager={() => setActiveSection('advertisements')}
                 onOpenBulkImport={() => setBulkImportOpen(true)}
+                sharedStorage={adminSession?.role === 'super_admin'}
               />
               <AccountsTable
                 accounts={accounts}
@@ -745,6 +797,7 @@ function WorkspaceApp() {
           defaultPlatform={settings.defaultPlatform}
           onImport={importAccountsBulk}
           onClose={() => setBulkImportOpen(false)}
+          sharedStorage={adminSession?.role === 'super_admin'}
         />
       )}
 

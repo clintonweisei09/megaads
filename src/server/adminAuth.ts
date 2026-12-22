@@ -16,7 +16,7 @@ export interface AdminHashRecord {
 export interface AdminSessionPayload {
   sub: string;
   username: string;
-  role: 'super_admin';
+  role: 'super_admin' | 'client_viewer';
   jti: string;
   iat: number;
   exp: number;
@@ -247,15 +247,34 @@ export function verifyAdminCredentials(
   return { ok: false, status: 401, error: 'Invalid Super Admin username or password.' };
 }
 
+export function verifyClientViewerCredentials(
+  usernameInput: string,
+  passwordInput: string,
+): { ok: true; username: string } | { ok: false } {
+  const expectedUsername = process.env['CLIENT_VIEWER_USERNAME']?.trim();
+  const expectedPassword = process.env['CLIENT_VIEWER_PASSWORD'];
+  if (!expectedUsername || !expectedPassword || !usernameInput || !passwordInput) {
+    return { ok: false };
+  }
+  if (
+    safeEqualText(usernameInput.trim(), expectedUsername) &&
+    safeEqualText(passwordInput, expectedPassword)
+  ) {
+    return { ok: true, username: expectedUsername };
+  }
+  return { ok: false };
+}
+
 export function createAdminSessionToken(
   username: string,
   ttlMs: number = SESSION_TTL_MS,
+  role: AdminSessionPayload['role'] = 'super_admin',
 ): { token: string; payload: AdminSessionPayload } {
   const now = Date.now();
   const payload: AdminSessionPayload = {
-    sub: `super-admin:${username.toLowerCase()}`,
+    sub: `${role === 'super_admin' ? 'super-admin' : 'client-viewer'}:${username.toLowerCase()}`,
     username,
-    role: 'super_admin',
+    role,
     jti: crypto.randomBytes(16).toString('hex'),
     iat: now,
     exp: now + ttlMs,
@@ -286,7 +305,7 @@ export function verifyAdminSessionToken(token: string): AdminSessionPayload | nu
 
     const payload = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as Partial<AdminSessionPayload>;
     if (
-      payload.role !== 'super_admin' ||
+      (payload.role !== 'super_admin' && payload.role !== 'client_viewer') ||
       typeof payload.sub !== 'string' ||
       typeof payload.username !== 'string' ||
       typeof payload.jti !== 'string' ||

@@ -55,6 +55,7 @@ interface AccountCreationPanelProps {
   onOpenBulkImport?: () => void;
   hasAccounts?: boolean;
   compact?: boolean;
+  sharedStorage?: boolean;
 }
 
 const PROGRESS_STEPS = [
@@ -99,6 +100,7 @@ export function AccountCreationPanel({
   onOpenBulkImport,
   hasAccounts = false,
   compact = false,
+  sharedStorage = false,
 }: AccountCreationPanelProps) {
   const [platform, setPlatform] = useState<PlatformType>(defaultPlatform);
   const [quantity, setQuantity] = useState<number>(1);
@@ -181,6 +183,7 @@ export function AccountCreationPanel({
       const enteredPw = megaPassword || gmailPassword || undefined;
       const resolvedAdState = adState || undefined;
       const resolvedAdCity = adState && adCity ? adCity : undefined;
+      const shouldAutoQueueAd = autoQueueAd && !sharedStorage;
       const created = await onProvision({
         platform,
         quantity,
@@ -193,10 +196,10 @@ export function AccountCreationPanel({
         authorizedTokenRef: authorizedTokenRef || undefined,
         oneClick,
         markVerified: oneClick ? false : markVerified,
-        autoQueueAd,
-        adCategory: autoQueueAd ? adCategory : undefined,
-        adState: autoQueueAd ? resolvedAdState : undefined,
-        adCity: autoQueueAd ? resolvedAdCity : undefined,
+        autoQueueAd: shouldAutoQueueAd,
+        adCategory: shouldAutoQueueAd ? adCategory : undefined,
+        adState: shouldAutoQueueAd ? resolvedAdState : undefined,
+        adCity: shouldAutoQueueAd ? resolvedAdCity : undefined,
       });
 
       setProgressStep(4);
@@ -204,11 +207,11 @@ export function AccountCreationPanel({
         setLastCreatedProfile({
           account: created[0],
           passwordPreview: enteredPw,
-          queuedAdCount: autoQueueAd ? created.length : 0,
+          queuedAdCount: shouldAutoQueueAd ? created.length : 0,
         });
       }
       setSuccessMsg(
-        autoQueueAd
+        shouldAutoQueueAd
           ? `${created.length} account(s) added (${created[0]?.megaEmail}) with unlimited token ${created[0]?.generatedToken} and ${created.length} queued ${adCategory} ad draft(s).`
           : `${created.length} account(s) added (${created[0]?.megaEmail}) with unlimited token ${created[0]?.generatedToken}.`,
       );
@@ -343,7 +346,12 @@ export function AccountCreationPanel({
                 </button>
               </div>
 
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 bg-white/75 dark:bg-slate-800/70 border border-blue-200/70 dark:border-slate-700 rounded-lg px-3 py-2">
+              {sharedStorage ? (
+                <p className="mt-3 rounded-lg border border-blue-200/70 bg-white/75 px-3 py-2 text-xs text-slate-600 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-300">
+                  Account records and encrypted passwords are saved to the shared Firestore workspace. Ad drafts are not queued from this login.
+                </p>
+              ) : (
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 bg-white/75 dark:bg-slate-800/70 border border-blue-200/70 dark:border-slate-700 rounded-lg px-3 py-2">
                 <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-800 dark:text-slate-200 cursor-pointer">
                   <input
                     type="checkbox"
@@ -401,9 +409,10 @@ export function AccountCreationPanel({
                         ))}
                       </select>
                     )}
-                  </div>
-                )}
-              </div>
+                    </div>
+                  )}
+                </div>
+              )}
 
               <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-3">
@@ -527,14 +536,14 @@ export function AccountCreationPanel({
                         htmlFor="creation-ip"
                         className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1"
                       >
-                        Associated IP Address
+                        IP / Proxy Address
                       </label>
                       <input
                         id="creation-ip"
                         type="text"
                         value={associatedIp}
                         onChange={(e) => setAssociatedIp(e.target.value)}
-                        placeholder="198.51.100.10"
+                        placeholder="198.51.100.10 or http://host:port"
                         className="w-full px-3 py-2 text-xs font-mono bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
                       />
                     </div>

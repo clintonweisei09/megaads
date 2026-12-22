@@ -17,6 +17,12 @@ services:
         value: Root
       - key: SUPER_ADMIN_PASSWORDS
         sync: false
+      - key: CLIENT_VIEWER_USERNAME
+        sync: false
+      - key: CLIENT_VIEWER_PASSWORD
+        sync: false
+      - key: FIREBASE_SERVICE_ACCOUNT_JSON
+        sync: false
       - key: ADMIN_SESSION_SECRET
         generateValue: true
       - key: CREDENTIAL_ENCRYPTION_KEY

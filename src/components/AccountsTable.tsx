@@ -51,6 +51,7 @@ interface AccountsTableProps {
   onEdit: (account: ManagedAccount) => void;
   onDelete: (account: ManagedAccount) => void;
   onAdjustTokens?: (account: ManagedAccount, delta: number) => Promise<void>;
+  readOnly?: boolean;
 }
 
 const STATUS_BADGE_MAP: Record<AccountStatus, string> = {
@@ -111,6 +112,7 @@ export function AccountsTable({
   onEdit,
   onDelete,
   onAdjustTokens,
+  readOnly = false,
 }: AccountsTableProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [showFilterMenu, setShowFilterMenu] = useState(false);
@@ -131,8 +133,7 @@ export function AccountsTable({
   const [revealingId, setRevealingId] = useState<string | null>(null);
   const [revealError, setRevealError] = useState<string | null>(null);
 
-  const getCredentialKey = (acc: ManagedAccount) =>
-    `${acc.id}:${acc.gmailPasswordEncrypted}:${acc.megaPasswordEncrypted}`;
+  const getCredentialKey = (acc: ManagedAccount) => `${acc.id}:${acc.updatedAtMs}`;
 
   useEffect(() => {
     setShowAllPasswords(!maskByDefault);
@@ -599,18 +600,22 @@ export function AccountsTable({
       )}
 
       <div className="overflow-x-auto">
-        <table className="w-full text-left border-collapse">
+        <table
+          className={`w-full ${readOnly ? 'min-w-[1180px] text-[11px]' : ''} text-left border-collapse`}
+        >
           <thead>
             <tr className="bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-800 text-[9.5px] leading-tight font-semibold text-slate-600 dark:text-slate-300">
-              <th className="py-2 pl-2 pr-0.5 w-6">
-                <input
-                  type="checkbox"
-                  aria-label="Select all accounts on page"
-                  checked={allOnPageSelected}
-                  onChange={toggleSelectAllOnPage}
-                  className="w-3 h-3 rounded border-slate-300 text-blue-600 cursor-pointer"
-                />
-              </th>
+              {!readOnly && (
+                <th className="py-2 pl-2 pr-0.5 w-6">
+                  <input
+                    type="checkbox"
+                    aria-label="Select all accounts on page"
+                    checked={allOnPageSelected}
+                    onChange={toggleSelectAllOnPage}
+                    className="w-3 h-3 rounded border-slate-300 text-blue-600 cursor-pointer"
+                  />
+                </th>
+              )}
               <th className="py-2 px-0.5 whitespace-nowrap">
                 <button
                   type="button"
@@ -651,7 +656,7 @@ export function AccountsTable({
                   onClick={() => toggleSort('associatedIp')}
                   className="inline-flex items-center gap-0.5 text-left hover:text-slate-900"
                 >
-                  <span>IP</span>
+                  <span>IP / Proxy</span>
                   <ArrowUpDown className="w-2.5 h-2.5 shrink-0" />
                 </button>
               </th>
@@ -675,7 +680,7 @@ export function AccountsTable({
                   <ArrowUpDown className="w-2.5 h-2.5 shrink-0" />
                 </button>
               </th>
-              <th className="py-2 px-0.5">Browser</th>
+              {!readOnly && <th className="py-2 px-0.5">Browser</th>}
               <th className="py-2 px-0.5">
                 <button
                   type="button"
@@ -686,22 +691,26 @@ export function AccountsTable({
                   <ArrowUpDown className="w-2.5 h-2.5 shrink-0" />
                 </button>
               </th>
-              <th className="py-2 pl-0.5 pr-2 whitespace-nowrap text-right">Actions</th>
+              {!readOnly && <th className="py-2 pl-0.5 pr-2 whitespace-nowrap text-right">Actions</th>}
             </tr>
           </thead>
 
-          <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-[9.5px]">
+          <tbody
+            className={`divide-y divide-slate-200 dark:divide-slate-800 ${
+              readOnly ? 'text-[11px]' : 'text-[9.5px]'
+            }`}
+          >
             {loading ? (
               Array.from({ length: 4 }).map((_, idx) => (
                 <tr key={`skel-${idx}`} className="animate-pulse">
-                  <td colSpan={14} className="py-3 px-2">
+                  <td colSpan={readOnly ? 11 : 14} className="py-3 px-2">
                     <div className="h-4 bg-slate-100 dark:bg-slate-800 rounded w-full" />
                   </td>
                 </tr>
               ))
             ) : paginated.items.length === 0 ? (
               <tr>
-                <td colSpan={14} className="py-10 px-4 text-center text-slate-500 dark:text-slate-400 text-sm">
+                <td colSpan={readOnly ? 11 : 14} className="py-10 px-4 text-center text-slate-500 dark:text-slate-400 text-sm">
                   {accounts.length === 0
                     ? 'No accounts yet. Add your Google/MegaPersonals accounts above or click Import.'
                     : 'No accounts match your current search or filter criteria.'}
@@ -722,27 +731,34 @@ export function AccountsTable({
                         : 'hover:bg-slate-50/80 dark:hover:bg-slate-800/50'
                     }`}
                   >
-                    <td className="py-2 pl-2 pr-0.5">
-                      <input
-                        type="checkbox"
-                        aria-label={`Select account ${acc.accountNumber}`}
-                        checked={isSelected}
-                        onChange={() => toggleSelectOne(acc.id)}
-                        className="w-3 h-3 rounded border-slate-300 dark:border-slate-600 text-blue-600 cursor-pointer"
-                      />
-                    </td>
+                    {!readOnly && (
+                      <td className="py-2 pl-2 pr-0.5">
+                        <input
+                          type="checkbox"
+                          aria-label={`Select account ${acc.accountNumber}`}
+                          checked={isSelected}
+                          onChange={() => toggleSelectOne(acc.id)}
+                          className="w-3 h-3 rounded border-slate-300 dark:border-slate-600 text-blue-600 cursor-pointer"
+                        />
+                      </td>
+                    )}
                     <td className="py-2 px-0.5 font-mono tabular-nums text-slate-600 dark:text-slate-400 whitespace-nowrap">
                       {acc.accountNumber}
                     </td>
                     <td
-                      className="py-2 px-0.5 font-semibold text-slate-900 dark:text-slate-100 max-w-[56px] truncate"
+                      className={`py-2 px-0.5 font-semibold text-slate-900 dark:text-slate-100 ${
+                        readOnly ? 'max-w-[180px]' : 'max-w-[56px]'
+                      } truncate`}
                       title={acc.username}
                     >
                       {acc.username || acc.megaEmail.split('@')[0]}
                     </td>
                     <td className="py-2 px-0.5 text-slate-800 dark:text-slate-200 whitespace-nowrap">
                       <div className="inline-flex items-center gap-0.5">
-                        <span className="max-w-[56px] truncate" title={acc.gmailAddress}>
+                        <span
+                          className={readOnly ? 'max-w-[180px] truncate' : 'max-w-[56px] truncate'}
+                          title={acc.gmailAddress}
+                        >
                           {acc.gmailAddress}
                         </span>
                         <CopyMiniButton
@@ -755,7 +771,7 @@ export function AccountsTable({
                     </td>
                     <td className="py-2 px-0.5 font-mono text-[9px] text-slate-800 dark:text-slate-200 whitespace-nowrap">
                       <div className="inline-flex items-center gap-0.5">
-                        {needsResave ? (
+                        {needsResave && !readOnly ? (
                           <button
                             type="button"
                             onClick={() => onEdit(acc)}
@@ -767,7 +783,11 @@ export function AccountsTable({
                         ) : (
                           <>
                             <span
-                              className="max-w-[44px] truncate select-all"
+                              className={
+                                readOnly
+                                  ? 'max-w-[130px] truncate select-all'
+                                  : 'max-w-[44px] truncate select-all'
+                              }
                               title={revealed?.gmailPassword}
                             >
                               {isRevealed ? revealed?.gmailPassword : '••••••'}
@@ -803,7 +823,10 @@ export function AccountsTable({
                     </td>
                     <td className="py-2 px-0.5 text-slate-800 dark:text-slate-200 whitespace-nowrap">
                       <div className="inline-flex items-center gap-0.5">
-                        <span className="max-w-[56px] truncate" title={acc.megaEmail}>
+                        <span
+                          className={readOnly ? 'max-w-[180px] truncate' : 'max-w-[56px] truncate'}
+                          title={acc.megaEmail}
+                        >
                           {acc.megaEmail}
                         </span>
                         <CopyMiniButton
@@ -816,7 +839,7 @@ export function AccountsTable({
                     </td>
                     <td className="py-2 px-0.5 font-mono text-[9px] text-slate-800 dark:text-slate-200 whitespace-nowrap">
                       <div className="inline-flex items-center gap-0.5">
-                        {needsResave ? (
+                        {needsResave && !readOnly ? (
                           <button
                             type="button"
                             onClick={() => onEdit(acc)}
@@ -828,7 +851,11 @@ export function AccountsTable({
                         ) : (
                           <>
                             <span
-                              className="max-w-[44px] truncate select-all"
+                              className={
+                                readOnly
+                                  ? 'max-w-[130px] truncate select-all'
+                                  : 'max-w-[44px] truncate select-all'
+                              }
                               title={revealed?.megaPassword}
                             >
                               {isRevealed ? revealed?.megaPassword : '••••••'}
@@ -853,9 +880,11 @@ export function AccountsTable({
                         amount={getAccountTokenBalance(acc)}
                         size="compact"
                         onAdd={
-                          onAdjustTokens
-                            ? () => void handleTokenIncrement(acc, 5)
-                            : () => onEdit(acc)
+                          readOnly
+                            ? undefined
+                            : onAdjustTokens
+                              ? () => void handleTokenIncrement(acc, 5)
+                              : () => onEdit(acc)
                         }
                         addTitle={
                           onAdjustTokens
@@ -865,7 +894,9 @@ export function AccountsTable({
                       />
                     </td>
                     <td
-                      className="py-2 px-0.5 font-mono tabular-nums text-[9px] text-slate-700 dark:text-slate-300 max-w-[60px] truncate whitespace-nowrap"
+                      className={`py-2 px-0.5 font-mono tabular-nums text-[9px] text-slate-700 dark:text-slate-300 ${
+                        readOnly ? 'max-w-[200px]' : 'max-w-[60px]'
+                      } truncate whitespace-nowrap`}
                       title={acc.associatedIp}
                     >
                       {acc.associatedIp}
@@ -883,48 +914,52 @@ export function AccountsTable({
                     >
                       {acc.verificationStatus}
                     </td>
-                    <td className="py-2 px-0.5 whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={() => onOpenBrowser(acc)}
-                        aria-label={`Open browser for ${acc.megaEmail}`}
-                        className="inline-flex items-center gap-0.5 px-1.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white text-[8px] font-semibold rounded transition-colors whitespace-nowrap shadow-xs cursor-pointer"
-                      >
-                        <Globe className="w-2.5 h-2.5 shrink-0" />
-                        OPEN BROWSER
-                      </button>
-                    </td>
+                    {!readOnly && (
+                      <td className="py-2 px-0.5 whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => onOpenBrowser(acc)}
+                          aria-label={`Open browser for ${acc.megaEmail}`}
+                          className="inline-flex items-center gap-0.5 px-1.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white text-[8px] font-semibold rounded transition-colors whitespace-nowrap shadow-xs cursor-pointer"
+                        >
+                          <Globe className="w-2.5 h-2.5 shrink-0" />
+                          OPEN BROWSER
+                        </button>
+                      </td>
+                    )}
                     <td className="py-2 px-0.5 text-[8.5px] text-slate-600 dark:text-slate-400 tabular-nums whitespace-nowrap">
                       {formatDate(acc.createdAtMs)}
                     </td>
-                    <td className="py-2 pl-0.5 pr-2 whitespace-nowrap text-right">
-                      <div className="inline-flex items-center gap-0">
-                        <button
-                          type="button"
-                          onClick={() => onViewDetails(acc)}
-                          aria-label={`View details for account ${acc.accountNumber}`}
-                          className="p-0.5 text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/60 rounded transition-colors"
-                        >
-                          <Eye className="w-3 h-3" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onEdit(acc)}
-                          aria-label={`Edit account ${acc.accountNumber}`}
-                          className="p-0.5 text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/60 rounded transition-colors"
-                        >
-                          <Edit3 className="w-3 h-3" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onDelete(acc)}
-                          aria-label={`Delete account ${acc.accountNumber}`}
-                          className="p-0.5 text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/60 rounded transition-colors"
-                        >
-                          <Trash2 className="w-3 h-3" />
-                        </button>
-                      </div>
-                    </td>
+                    {!readOnly && (
+                      <td className="py-2 pl-0.5 pr-2 whitespace-nowrap text-right">
+                        <div className="inline-flex items-center gap-0">
+                          <button
+                            type="button"
+                            onClick={() => onViewDetails(acc)}
+                            aria-label={`View details for account ${acc.accountNumber}`}
+                            className="p-0.5 text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/60 rounded transition-colors"
+                          >
+                            <Eye className="w-3 h-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onEdit(acc)}
+                            aria-label={`Edit account ${acc.accountNumber}`}
+                            className="p-0.5 text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/60 rounded transition-colors"
+                          >
+                            <Edit3 className="w-3 h-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onDelete(acc)}
+                            aria-label={`Delete account ${acc.accountNumber}`}
+                            className="p-0.5 text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/60 rounded transition-colors"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        </div>
+                      </td>
+                    )}
                   </tr>
                 );
               })

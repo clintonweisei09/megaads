@@ -13,6 +13,7 @@ import {
   recordLoginFailure,
   revokeAdminSessionToken,
   verifyAdminCredentials,
+  verifyClientViewerCredentials,
   verifyAdminSessionToken,
   verifyPasswordHash,
 } from './adminAuth.ts';
@@ -96,6 +97,27 @@ test('createAdminSessionToken verifies, rejects tampering, expires, and revokes'
 
   const expired = createAdminSessionToken('Root', -1000);
   assert.equal(verifyAdminSessionToken(expired.token), null);
+});
+
+test('client viewer credentials create a viewer-scoped session only when configured', () => {
+  const previousUsername = process.env['CLIENT_VIEWER_USERNAME'];
+  const previousPassword = process.env['CLIENT_VIEWER_PASSWORD'];
+  process.env['CLIENT_VIEWER_USERNAME'] = 'client-test';
+  process.env['CLIENT_VIEWER_PASSWORD'] = 'ViewerPass#1';
+
+  try {
+    const verified = verifyClientViewerCredentials('client-test', 'ViewerPass#1');
+    assert.deepEqual(verified, { ok: true, username: 'client-test' });
+    assert.equal(verifyClientViewerCredentials('client-test', 'wrong').ok, false);
+
+    const session = createAdminSessionToken('client-test', 60_000, 'client_viewer');
+    assert.equal(verifyAdminSessionToken(session.token)?.role, 'client_viewer');
+  } finally {
+    if (previousUsername === undefined) delete process.env['CLIENT_VIEWER_USERNAME'];
+    else process.env['CLIENT_VIEWER_USERNAME'] = previousUsername;
+    if (previousPassword === undefined) delete process.env['CLIENT_VIEWER_PASSWORD'];
+    else process.env['CLIENT_VIEWER_PASSWORD'] = previousPassword;
+  }
 });
 
 test('login rate limiter blocks repeated failures and clears on success', () => {

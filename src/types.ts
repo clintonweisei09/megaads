@@ -14,6 +14,13 @@ export type PlatformType =
   | 'MegaPersonals Only'
   | 'Gmail Authorized Sync';
 
+export interface AdminSession {
+  token: string;
+  username: string;
+  role: 'super_admin' | 'client_viewer';
+  expiresAt: number;
+}
+
 export type AccountStatus = 'Active' | 'Pending' | 'Paused' | 'Failed' | 'Disabled';
 
 export type VerificationStatus =

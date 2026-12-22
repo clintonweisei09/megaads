@@ -143,6 +143,30 @@ export function isValidIpAddress(ip: string): boolean {
   return ipv4.test(trimmed) || (trimmed.includes(':') && ipv6.test(trimmed));
 }
 
+export function isValidIpOrProxyAddress(value: string): boolean {
+  const trimmed = value.trim();
+  if (trimmed.length > 64) return false;
+  if (isValidIpAddress(trimmed)) return true;
+
+  try {
+    const url = new URL(
+      /^[a-z][a-z\d+.-]*:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`,
+    );
+    return (
+      ['http:', 'https:', 'socks4:', 'socks5:'].includes(url.protocol) &&
+      Boolean(url.hostname) &&
+      Boolean(url.port) &&
+      !url.username &&
+      !url.password &&
+      (url.pathname === '' || url.pathname === '/') &&
+      !url.search &&
+      !url.hash
+    );
+  } catch {
+    return false;
+  }
+}
+
 export interface ProvisionFormInput {
   platform: PlatformType;
   quantity: number;
@@ -179,8 +203,8 @@ export function validateProvisionInput(input: ProvisionFormInput): string | null
   if (!input.megaPassword || input.megaPassword.length < 6) {
     return 'MegaPersonals password must be at least 6 characters.';
   }
-  if (!isValidIpAddress(input.associatedIp)) {
-    return 'Enter a valid associated IPv4 or IPv6 address (e.g. 192.0.2.14).';
+  if (!isValidIpOrProxyAddress(input.associatedIp)) {
+    return 'Enter an IPv4/IPv6 address or proxy address with a port. Do not include proxy credentials.';
   }
   return null;
 }

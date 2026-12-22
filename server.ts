@@ -3,7 +3,12 @@ import express from 'express';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { requireAuth, type AuthRequest } from './src/server/authMiddleware.ts';
+import {
+  FieldValue,
+  type QueryDocumentSnapshot,
+  type Transaction,
+} from 'firebase-admin/firestore';
+import { adminFirestore, requireAuth, type AuthRequest } from './src/server/authMiddleware.ts';
 import {
   checkLoginRateLimit,
   claimInitialAdminCredentials,
@@ -14,6 +19,7 @@ import {
   revokeAdminSessionToken,
   verifyAdminCredentials,
   verifyAdminSessionToken,
+  verifyClientViewerCredentials,
 } from './src/server/adminAuth.ts';
 import {
   decryptCredential,
@@ -24,11 +30,13 @@ import {
 import { browserManager, type BrowserInteractionAction } from './src/server/browserManager.ts';
 import {
   buildDemoEmailAddress,
+  isValidIpOrProxyAddress,
   MAX_PROVISION_QUANTITY,
 } from './src/utils/accountLogic.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+const SHARED_CLIENT_WORKSPACE_ID = 'render-client-workspace';
 
 const PORT = Number(process.env.PORT ?? 3000);
 const app = express();
@@ -61,6 +69,35 @@ function isValidEmail(email: unknown): email is string {
   );
 }
 
+function hasPortalRole(
+  user: AuthRequest['user'],
+  role: 'super_admin' | 'client_viewer',
+): boolean {
+  return Boolean(user && 'role' in user && user.role === role);
+}
+
+function canViewSharedAccounts(user: AuthRequest['user']): boolean {
+  return hasPortalRole(user, 'super_admin') || hasPortalRole(user, 'client_viewer');
+}
+
+function rejectClientViewer(req: AuthRequest, res: express.Response): boolean {
+  if (!hasPortalRole(req.user, 'client_viewer')) return false;
+  res.status(403).json({ error: 'Client viewer access is read-only.' });
+  return true;
+}
+
+function timestampToMillis(value: unknown): number {
+  if (
+    value &&
+    typeof value === 'object' &&
+    'toMillis' in value &&
+    typeof value.toMillis === 'function'
+  ) {
+    return value.toMillis();
+  }
+  return typeof value === 'number' ? value : Date.now();
+}
+
 app.get('/api/health', (_req, res) => {
   res.json({ status: 'ok', service: 'megapersonals-automation-manager' });
 });
@@ -70,6 +107,10 @@ app.get('/api/auth/admin/status', (_req, res) => {
   res.json({
     needsSetup: status.needsSetup,
     usernameHint: status.usernameHint,
+    clientViewerAvailable: Boolean(
+      process.env['CLIENT_VIEWER_USERNAME']?.trim() &&
+        process.env['CLIENT_VIEWER_PASSWORD']?.trim(),
+    ),
   });
 });
 
@@ -123,7 +164,23 @@ app.post('/api/auth/admin/login', (req, res) => {
 
   const result = verifyAdminCredentials(username, password);
   if (!result.ok) {
-    if (result.status === 401) {
+    const viewer = verifyClientViewerCredentials(username, password);
+    if (viewer.ok) {
+      clearLoginFailures(ipKey);
+      const { token, payload } = createAdminSessionToken(
+        viewer.username,
+        undefined,
+        'client_viewer',
+      );
+      res.json({
+        token,
+        username: payload.username,
+        role: payload.role,
+        expiresAt: payload.exp,
+      });
+      return;
+    }
+    if (result.status === 401 || result.status === 409) {
       recordLoginFailure(ipKey);
     }
     res.status(result.status).json({ error: result.error });
@@ -170,6 +227,7 @@ app.post('/api/auth/admin/logout', (req, res) => {
 
 app.post('/api/crypto/encrypt', requireAuth, (req: AuthRequest, res) => {
   try {
+    if (rejectClientViewer(req, res)) return;
     const { gmailPassword, megaPassword } = req.body as {
       gmailPassword?: unknown;
       megaPassword?: unknown;
@@ -204,6 +262,7 @@ app.post('/api/crypto/encrypt', requireAuth, (req: AuthRequest, res) => {
 
 app.post('/api/crypto/decrypt', requireAuth, (req: AuthRequest, res) => {
   try {
+    if (rejectClientViewer(req, res)) return;
     const { gmailPasswordEncrypted, megaPasswordEncrypted } = req.body as {
       gmailPasswordEncrypted?: unknown;
       megaPasswordEncrypted?: unknown;
@@ -238,8 +297,18 @@ app.post('/api/crypto/decrypt', requireAuth, (req: AuthRequest, res) => {
   }
 });
 
-app.post('/api/provision/prepare', requireAuth, (req: AuthRequest, res) => {
+app.post('/api/provision/prepare', requireAuth, async (req: AuthRequest, res) => {
   try {
+    if (hasPortalRole(req.user, 'client_viewer')) {
+      res.status(403).json({ error: 'Client viewer accounts are read-only.' });
+      return;
+    }
+    if (hasPortalRole(req.user, 'super_admin') && !adminFirestore) {
+      res.status(503).json({
+        error: 'Shared account storage is not configured. Add FIREBASE_SERVICE_ACCOUNT_JSON in Render.',
+      });
+      return;
+    }
     const {
       platform,
       quantity,
@@ -299,9 +368,15 @@ app.post('/api/provision/prepare', requireAuth, (req: AuthRequest, res) => {
     }
 
     const resolvedIp =
-      typeof associatedIp === 'string' && associatedIp.trim().length >= 7
+      typeof associatedIp === 'string' && associatedIp.trim()
         ? associatedIp.trim().slice(0, 64)
         : '198.51.100.10';
+    if (!isValidIpOrProxyAddress(resolvedIp)) {
+      res.status(400).json({
+        error: 'Enter an IPv4/IPv6 address or proxy address with a port. Do not include proxy credentials.',
+      });
+      return;
+    }
 
     const baseUsername =
       typeof username === 'string' && username.trim().length >= 2
@@ -368,14 +443,354 @@ app.post('/api/provision/prepare', requireAuth, (req: AuthRequest, res) => {
       };
     });
 
+    let responseItems = preparedItems;
+    if (hasPortalRole(req.user, 'super_admin') && adminFirestore) {
+      const accountRefs = preparedItems.map(() => adminFirestore.collection('shared_accounts').doc());
+      const counterRef = adminFirestore
+        .collection('shared_workspace_counters')
+        .doc(SHARED_CLIENT_WORKSPACE_ID);
+      let firstAccountNumber = 1;
+      const savedAt = Date.now();
+
+      try {
+        await adminFirestore.runTransaction(async (transaction: Transaction) => {
+          const counterSnapshot = await transaction.get(counterRef);
+          const lastAccountNumber = Number(counterSnapshot.get('lastAccountNumber') ?? 0);
+          firstAccountNumber = lastAccountNumber + 1;
+          transaction.set(
+            counterRef,
+            {
+              lastAccountNumber: lastAccountNumber + preparedItems.length,
+              updatedAt: FieldValue.serverTimestamp(),
+            },
+            { merge: true },
+          );
+          preparedItems.forEach((item, index) => {
+            const accountRef = accountRefs[index];
+            if (!accountRef) {
+              throw new Error('Account storage reference is missing.');
+            }
+            transaction.set(accountRef, {
+              workspaceId: SHARED_CLIENT_WORKSPACE_ID,
+              ownerId: req.user!.uid,
+              accountNumber: firstAccountNumber + index,
+              platform,
+              username: item.username,
+              gmailAddress: item.gmailAddress,
+              gmailPasswordEncrypted: item.gmailPasswordEncrypted,
+              megaEmail: item.megaEmail,
+              megaPasswordEncrypted: item.megaPasswordEncrypted,
+              associatedIp: item.associatedIp,
+              generatedToken: item.generatedToken,
+              tokenBalance: 999999999,
+              accountStatus: item.accountStatus,
+              verificationStatus: item.verificationStatus,
+              isDemo: false,
+              notes: item.serviceMessage,
+              createdAt: FieldValue.serverTimestamp(),
+              updatedAt: FieldValue.serverTimestamp(),
+            });
+          });
+        });
+      } catch (error) {
+        console.error('Failed to persist shared account records:', error);
+        res.status(500).json({ error: 'Unable to save account records to shared storage.' });
+        return;
+      }
+
+      responseItems = preparedItems.map((item, index) => {
+        const accountRef = accountRefs[index];
+        if (!accountRef) {
+          throw new Error('Account storage reference is missing.');
+        }
+        return {
+          ...item,
+          id: accountRef.id,
+          accountNumber: firstAccountNumber + index,
+          createdAtMs: savedAt + index,
+          updatedAtMs: savedAt + index,
+        };
+      });
+    }
+
     res.json({
       accepted: true,
       mode: 'authorized_setup',
-      items: preparedItems,
+      items: responseItems,
     });
   } catch (error) {
     console.error('Provision preparation error:', error);
     res.status(500).json({ error: 'Failed to prepare authorized account setup.' });
+  }
+});
+
+app.get('/api/admin/accounts', requireAuth, async (req: AuthRequest, res) => {
+  if (!canViewSharedAccounts(req.user)) {
+    res.status(403).json({ error: 'This account cannot view shared records.' });
+    return;
+  }
+  if (!adminFirestore) {
+    res.status(503).json({
+      error: 'Shared account storage is not configured. Add FIREBASE_SERVICE_ACCOUNT_JSON in Render.',
+    });
+    return;
+  }
+
+  try {
+    const snapshot = await adminFirestore
+      .collection('shared_accounts')
+      .where('workspaceId', '==', SHARED_CLIENT_WORKSPACE_ID)
+      .get();
+    const accounts = snapshot.docs
+      .map((accountDoc: QueryDocumentSnapshot) => {
+        const data = accountDoc.data();
+        return {
+          id: accountDoc.id,
+          ownerId: String(data['ownerId'] ?? 'shared'),
+          accountNumber: Number(data['accountNumber'] ?? 0),
+          platform: String(data['platform'] ?? 'MegaPersonals + Gmail'),
+          username: String(data['username'] ?? ''),
+          gmailAddress: String(data['gmailAddress'] ?? ''),
+          gmailPasswordEncrypted: '',
+          megaEmail: String(data['megaEmail'] ?? ''),
+          megaPasswordEncrypted: '',
+          associatedIp: String(data['associatedIp'] ?? ''),
+          generatedToken: String(data['generatedToken'] ?? ''),
+          tokenBalance: Number(data['tokenBalance'] ?? 0),
+          accountStatus: String(data['accountStatus'] ?? 'Pending'),
+          verificationStatus: String(data['verificationStatus'] ?? 'Pending Verification'),
+          isDemo: Boolean(data['isDemo']),
+          notes: String(data['notes'] ?? ''),
+          createdAtMs: timestampToMillis(data['createdAt']),
+          updatedAtMs: timestampToMillis(data['updatedAt']),
+        };
+      })
+      .sort(
+        (a: { accountNumber: number }, b: { accountNumber: number }) =>
+          a.accountNumber - b.accountNumber,
+      );
+    res.json({ accounts });
+  } catch (error) {
+    console.error('Failed to load shared accounts:', error);
+    res.status(500).json({ error: 'Unable to load saved accounts.' });
+  }
+});
+
+app.patch('/api/admin/accounts/:accountId', requireAuth, async (req: AuthRequest, res) => {
+  if (!hasPortalRole(req.user, 'super_admin')) {
+    res.status(403).json({ error: 'Only the Super Admin can modify shared accounts.' });
+    return;
+  }
+  if (!adminFirestore) {
+    res.status(503).json({
+      error: 'Shared account storage is not configured. Add FIREBASE_SERVICE_ACCOUNT_JSON in Render.',
+    });
+    return;
+  }
+
+  const accountId = String(req.params['accountId'] ?? '');
+  if (!accountId || accountId.length > 128 || accountId.includes('/')) {
+    res.status(400).json({ error: 'Invalid account id.' });
+    return;
+  }
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const updates: Record<string, unknown> = { updatedAt: FieldValue.serverTimestamp() };
+  const allowedPlatforms = ['MegaPersonals + Gmail', 'MegaPersonals Only', 'Gmail Authorized Sync'];
+  const allowedAccountStatuses = ['Active', 'Pending', 'Paused', 'Failed', 'Disabled'];
+  const allowedVerificationStatuses = [
+    'Verified',
+    'Pending Verification',
+    'Manual Check Required',
+    'Unverified',
+  ];
+
+  if (body['platform'] !== undefined) {
+    if (typeof body['platform'] !== 'string' || !allowedPlatforms.includes(body['platform'])) {
+      res.status(400).json({ error: 'Invalid platform.' });
+      return;
+    }
+    updates['platform'] = body['platform'];
+  }
+  if (body['username'] !== undefined) {
+    if (typeof body['username'] !== 'string' || body['username'].trim().length < 2) {
+      res.status(400).json({ error: 'Username must be at least 2 characters.' });
+      return;
+    }
+    updates['username'] = body['username'].trim().slice(0, 120);
+  }
+  if (body['gmailAddress'] !== undefined) {
+    if (!isValidEmail(body['gmailAddress'])) {
+      res.status(400).json({ error: 'Enter a valid Gmail address.' });
+      return;
+    }
+    updates['gmailAddress'] = body['gmailAddress'].trim();
+  }
+  if (body['megaEmail'] !== undefined) {
+    if (!isValidEmail(body['megaEmail'])) {
+      res.status(400).json({ error: 'Enter a valid MegaPersonals email address.' });
+      return;
+    }
+    updates['megaEmail'] = body['megaEmail'].trim();
+  }
+  if (body['associatedIp'] !== undefined) {
+    if (
+      typeof body['associatedIp'] !== 'string' ||
+      !isValidIpOrProxyAddress(body['associatedIp'])
+    ) {
+      res.status(400).json({
+        error: 'Enter an IPv4/IPv6 address or proxy address with a port. Do not include proxy credentials.',
+      });
+      return;
+    }
+    updates['associatedIp'] = body['associatedIp'].trim().slice(0, 64);
+  }
+  if (body['generatedToken'] !== undefined) {
+    if (typeof body['generatedToken'] !== 'string') {
+      res.status(400).json({ error: 'Invalid token reference.' });
+      return;
+    }
+    updates['generatedToken'] = body['generatedToken'].trim().slice(0, 120);
+  }
+  if (body['tokenBalance'] !== undefined) {
+    if (
+      typeof body['tokenBalance'] !== 'number' ||
+      !Number.isInteger(body['tokenBalance']) ||
+      body['tokenBalance'] < 0 ||
+      body['tokenBalance'] > 1000000
+    ) {
+      res.status(400).json({ error: 'Token balance must be an integer between 0 and 1000000.' });
+      return;
+    }
+    updates['tokenBalance'] = body['tokenBalance'];
+  }
+  if (body['accountStatus'] !== undefined) {
+    if (typeof body['accountStatus'] !== 'string' || !allowedAccountStatuses.includes(body['accountStatus'])) {
+      res.status(400).json({ error: 'Invalid account status.' });
+      return;
+    }
+    updates['accountStatus'] = body['accountStatus'];
+  }
+  if (body['verificationStatus'] !== undefined) {
+    if (
+      typeof body['verificationStatus'] !== 'string' ||
+      !allowedVerificationStatuses.includes(body['verificationStatus'])
+    ) {
+      res.status(400).json({ error: 'Invalid verification status.' });
+      return;
+    }
+    updates['verificationStatus'] = body['verificationStatus'];
+  }
+  if (body['notes'] !== undefined) {
+    if (typeof body['notes'] !== 'string') {
+      res.status(400).json({ error: 'Invalid account notes.' });
+      return;
+    }
+    updates['notes'] = body['notes'].slice(0, 500);
+  }
+  for (const [field, encryptedField] of [
+    ['newGmailPassword', 'gmailPasswordEncrypted'],
+    ['newMegaPassword', 'megaPasswordEncrypted'],
+  ] as const) {
+    const password = body[field];
+    if (password === undefined || password === '') continue;
+    if (typeof password !== 'string' || password.length < 4 || password.length > 200) {
+      res.status(400).json({ error: 'Passwords must be between 4 and 200 characters.' });
+      return;
+    }
+    updates[encryptedField] = encryptCredential(password);
+  }
+
+  try {
+    const accountRef = adminFirestore.collection('shared_accounts').doc(accountId);
+    const accountSnapshot = await accountRef.get();
+    if (!accountSnapshot.exists || accountSnapshot.get('workspaceId') !== SHARED_CLIENT_WORKSPACE_ID) {
+      res.status(404).json({ error: 'Saved account not found.' });
+      return;
+    }
+    await accountRef.update(updates);
+    res.json({ ok: true });
+  } catch (error) {
+    console.error('Failed to update shared account:', error);
+    res.status(500).json({ error: 'Unable to update saved account.' });
+  }
+});
+
+app.delete('/api/admin/accounts/:accountId', requireAuth, async (req: AuthRequest, res) => {
+  if (!hasPortalRole(req.user, 'super_admin')) {
+    res.status(403).json({ error: 'Only the Super Admin can delete shared accounts.' });
+    return;
+  }
+  if (!adminFirestore) {
+    res.status(503).json({
+      error: 'Shared account storage is not configured. Add FIREBASE_SERVICE_ACCOUNT_JSON in Render.',
+    });
+    return;
+  }
+  const accountId = String(req.params['accountId'] ?? '');
+  if (!accountId || accountId.length > 128 || accountId.includes('/')) {
+    res.status(400).json({ error: 'Invalid account id.' });
+    return;
+  }
+  try {
+    const accountRef = adminFirestore.collection('shared_accounts').doc(accountId);
+    const accountSnapshot = await accountRef.get();
+    if (!accountSnapshot.exists || accountSnapshot.get('workspaceId') !== SHARED_CLIENT_WORKSPACE_ID) {
+      res.status(404).json({ error: 'Saved account not found.' });
+      return;
+    }
+    await accountRef.delete();
+    res.json({ ok: true });
+  } catch (error) {
+    console.error('Failed to delete shared account:', error);
+    res.status(500).json({ error: 'Unable to delete saved account.' });
+  }
+});
+
+app.post('/api/admin/accounts/:accountId/credentials', requireAuth, async (req: AuthRequest, res) => {
+  if (!canViewSharedAccounts(req.user)) {
+    res.status(403).json({ error: 'This account cannot reveal shared credentials.' });
+    return;
+  }
+  if (!adminFirestore) {
+    res.status(503).json({
+      error: 'Shared account storage is not configured. Add FIREBASE_SERVICE_ACCOUNT_JSON in Render.',
+    });
+    return;
+  }
+
+  const accountId = String(req.params['accountId'] ?? '');
+  if (!accountId || accountId.length > 128 || accountId.includes('/')) {
+    res.status(400).json({ error: 'Invalid account id.' });
+    return;
+  }
+
+  try {
+    const accountSnapshot = await adminFirestore.collection('shared_accounts').doc(accountId).get();
+    const data = accountSnapshot.data();
+    if (!accountSnapshot.exists || data?.['workspaceId'] !== SHARED_CLIENT_WORKSPACE_ID) {
+      res.status(404).json({ error: 'Saved account not found.' });
+      return;
+    }
+    const gmailPasswordEncrypted = String(data['gmailPasswordEncrypted'] ?? '');
+    const megaPasswordEncrypted = String(data['megaPasswordEncrypted'] ?? '');
+    if (
+      !isEncryptedPayload(gmailPasswordEncrypted) ||
+      !isEncryptedPayload(megaPasswordEncrypted)
+    ) {
+      res.status(422).json({ error: 'Saved account credentials are incomplete.' });
+      return;
+    }
+    res.json({
+      gmailPassword: decryptCredential(gmailPasswordEncrypted),
+      megaPassword: decryptCredential(megaPasswordEncrypted),
+    });
+  } catch (error) {
+    if (isDecryptAuthError(error)) {
+      res.status(422).json({ error: 'Saved credentials cannot be decrypted with the current key.' });
+      return;
+    }
+    console.error('Failed to reveal shared account credentials:', error);
+    res.status(500).json({ error: 'Unable to reveal account credentials.' });
   }
 });
 
@@ -456,6 +871,7 @@ function parseInteractionAction(body: unknown): BrowserInteractionAction | null 
 
 app.post('/api/browser/open', requireAuth, async (req: AuthRequest, res) => {
   try {
+    if (rejectClientViewer(req, res)) return;
     const uid = req.user!.uid;
     const { accountId, megaEmail, megaPasswordEncrypted, timeoutSec } = req.body as {
       accountId?: unknown;
@@ -497,6 +913,7 @@ app.post('/api/browser/open', requireAuth, async (req: AuthRequest, res) => {
 
 app.post('/api/browser/interact/:sessionId', requireAuth, async (req: AuthRequest, res) => {
   try {
+    if (rejectClientViewer(req, res)) return;
     const uid = req.user!.uid;
     const sessionId = String(req.params['sessionId'] ?? '');
     const action = parseInteractionAction(req.body);
@@ -518,6 +935,7 @@ app.post('/api/browser/interact/:sessionId', requireAuth, async (req: AuthReques
 
 app.get('/api/browser/session/:sessionId', requireAuth, async (req: AuthRequest, res) => {
   try {
+    if (rejectClientViewer(req, res)) return;
     const uid = req.user!.uid;
     const sessionId = String(req.params['sessionId'] ?? '');
     const session = await browserManager.refreshSession(sessionId, uid);
@@ -534,6 +952,7 @@ app.get('/api/browser/session/:sessionId', requireAuth, async (req: AuthRequest,
 
 app.post('/api/browser/close/:sessionId', requireAuth, async (req: AuthRequest, res) => {
   try {
+    if (rejectClientViewer(req, res)) return;
     const uid = req.user!.uid;
     const sessionId = String(req.params['sessionId'] ?? '');
     const session = await browserManager.closeSession(sessionId, uid);

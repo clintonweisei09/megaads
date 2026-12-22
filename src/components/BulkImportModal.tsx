@@ -27,6 +27,7 @@ interface BulkImportModalProps {
     },
   ) => Promise<ManagedAccount[]>;
   onClose: () => void;
+  sharedStorage?: boolean;
 }
 
 const SAMPLE_PASTE = `miami_01,miami01@gmail.com,GmailPass#1,miami01@gmail.com,MegaPass#1,198.51.100.21
@@ -38,6 +39,7 @@ export function BulkImportModal({
   defaultPlatform,
   onImport,
   onClose,
+  sharedStorage = false,
 }: BulkImportModalProps) {
   const [mode, setMode] = useState<'paste' | 'csv'>('paste');
   const [rawText, setRawText] = useState('');
@@ -114,9 +116,9 @@ export function BulkImportModal({
       const created = await onImport(parsed.valid, {
         platform,
         markVerified,
-        autoQueueAd,
-        adState: autoQueueAd && adState ? adState : undefined,
-        adCity: autoQueueAd && adState && adCity ? adCity : undefined,
+        autoQueueAd: autoQueueAd && !sharedStorage,
+        adState: autoQueueAd && !sharedStorage && adState ? adState : undefined,
+        adCity: autoQueueAd && !sharedStorage && adState && adCity ? adCity : undefined,
       });
       setResultCount(created.length);
       setRawText('');
@@ -285,7 +287,12 @@ export function BulkImportModal({
               <span>Mark imported accounts as Active &amp; Verified immediately</span>
             </label>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 bg-indigo-50/70 dark:bg-indigo-950/40 border border-indigo-200/80 dark:border-indigo-800/70 rounded-lg px-3 py-2">
+            {sharedStorage ? (
+              <p className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-900 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-200">
+                Imported account credentials will be encrypted and saved to the shared Firestore workspace. Ad drafts are not queued from this login.
+              </p>
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-indigo-50/70 dark:bg-indigo-950/40 border border-indigo-200/80 dark:border-indigo-800/70 rounded-lg px-3 py-2">
               <label className="inline-flex items-center gap-2 text-xs font-medium text-indigo-900 dark:text-indigo-200 cursor-pointer">
                 <input
                   type="checkbox"
@@ -332,7 +339,8 @@ export function BulkImportModal({
                   )}
                 </div>
               )}
-            </div>
+              </div>
+            )}
           </div>
 
           {rawText.trim().length > 0 && (
@@ -405,7 +413,7 @@ export function BulkImportModal({
               <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
               <span>
                 Successfully imported {resultCount} account(s) to your central dashboard with unlimited tokens
-                {autoQueueAd ? ' and auto-queued Women Seeking Men ad draft(s).' : '.'}
+                {sharedStorage ? '.' : autoQueueAd ? ' and auto-queued Women Seeking Men ad draft(s).' : '.'}
               </span>
             </div>
           )}

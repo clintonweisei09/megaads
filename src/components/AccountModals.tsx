@@ -19,7 +19,7 @@ import type {
 import {
   getAccountTokenBalance,
   isValidEmailFormat,
-  isValidIpAddress,
+  isValidIpOrProxyAddress,
 } from '../utils/accountLogic.ts';
 import { TokenCoinBadge } from './TokenCoinBadge.tsx';
 
@@ -284,8 +284,8 @@ export function EditAccountModal({ account, onSave, onClose }: EditAccountModalP
       setErr('Enter valid Gmail and MegaPersonals email addresses.');
       return;
     }
-    if (!isValidIpAddress(associatedIp)) {
-      setErr('Enter a valid IPv4 or IPv6 address (e.g. 198.51.100.10).');
+    if (!isValidIpOrProxyAddress(associatedIp)) {
+      setErr('Enter an IPv4/IPv6 address or proxy address with a port. Do not include proxy credentials.');
       return;
     }
     if (newGmailPassword && newGmailPassword.length < 4) {

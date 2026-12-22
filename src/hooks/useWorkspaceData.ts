@@ -24,6 +24,7 @@ import {
   signInWithGoogle,
 } from '../lib/firebase.ts';
 import type {
+  AdminSession,
   AccountConnection,
   ActivityLogRecord,
   AdvertisementRecord,
@@ -212,7 +213,16 @@ function makeDocId(prefix: string): string {
   return `${prefix}_${Date.now()}_${rand}`;
 }
 
-export function useWorkspaceData() {
+function adminFetch(adminSession: AdminSession, input: string, init: RequestInit = {}) {
+  const headers = new Headers(init.headers);
+  headers.set('Authorization', `Bearer ${adminSession.token}`);
+  if (typeof init.body === 'string' && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+  return fetch(input, { ...init, headers });
+}
+
+export function useWorkspaceData(adminSession: AdminSession | null = null) {
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -492,14 +502,44 @@ export function useWorkspaceData() {
     }
   }, [syncUserProfile]);
 
+  const loadAdminWorkspace = useCallback(async (session: AdminSession) => {
+    setLoading(true);
+    setErrorBanner(null);
+    setAccounts([]);
+    setConnections([]);
+    setSessions([]);
+    setAds([]);
+    setPostingHistory([]);
+    setTokens([]);
+    setLogs([]);
+    setSettings({ ...DEFAULT_SETTINGS, maskPasswordsByDefault: true });
+    try {
+      const res = await adminFetch(session, '/api/admin/accounts');
+      const data = (await res.json()) as { accounts?: ManagedAccount[]; error?: string };
+      if (!res.ok || !Array.isArray(data.accounts)) {
+        throw new Error(data.error || 'Unable to load saved accounts.');
+      }
+      setAccounts(data.accounts);
+      setLocalPendingSync({ accounts: 0, ads: 0 });
+    } catch (error) {
+      setErrorBanner(error instanceof Error ? error.message : 'Unable to load saved accounts.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
-      setUser(currentUser);
       setAuthReady(true);
-      if (currentUser) {
+      if (adminSession) {
+        setUser(null);
+        void loadAdminWorkspace(adminSession);
+      } else if (currentUser) {
+        setUser(currentUser);
         refreshLocalPendingSync();
         void loadAuthenticatedWorkspace(currentUser);
       } else {
+        setUser(null);
         setLocalPendingSync({ accounts: 0, ads: 0 });
         const demo = loadDemoWorkspace();
         setAccounts(demo.accounts);
@@ -514,7 +554,7 @@ export function useWorkspaceData() {
       }
     });
     return unsubscribe;
-  }, [loadAuthenticatedWorkspace, refreshLocalPendingSync]);
+  }, [adminSession, loadAdminWorkspace, loadAuthenticatedWorkspace, refreshLocalPendingSync]);
 
   const appendLog = useCallback(
     async (entry: Omit<ActivityLogRecord, 'id' | 'ownerId' | 'createdAtMs'>) => {
@@ -551,7 +591,9 @@ export function useWorkspaceData() {
   );
 
   const refreshWorkspace = useCallback(async () => {
-    if (user) {
+    if (adminSession) {
+      await loadAdminWorkspace(adminSession);
+    } else if (user) {
       await loadAuthenticatedWorkspace(user);
     } else {
       const demo = loadDemoWorkspace();
@@ -564,7 +606,7 @@ export function useWorkspaceData() {
       setLogs(demo.logs);
       setSettings(demo.settings);
     }
-  }, [user, loadAuthenticatedWorkspace]);
+  }, [adminSession, user, loadAdminWorkspace, loadAuthenticatedWorkspace]);
 
   const loadDemoRecordsToCloud = useCallback(async () => {
     if (!user) return;
@@ -635,6 +677,59 @@ export function useWorkspaceData() {
           !input.megaEmail?.trim(),
       );
       const maxNum = accounts.reduce((m, a) => Math.max(m, a.accountNumber), 0);
+
+      if (adminSession) {
+        if (adminSession.role !== 'super_admin') {
+          throw new Error('Client viewer accounts are read-only.');
+        }
+        setErrorBanner(null);
+        const res = await adminFetch(adminSession, '/api/provision/prepare', {
+          method: 'POST',
+          body: JSON.stringify(input),
+        });
+        const data = (await res.json()) as {
+          error?: string;
+          items?: Array<{
+            id: string;
+            accountNumber: number;
+            username: string;
+            gmailAddress: string;
+            gmailPasswordEncrypted: string;
+            megaEmail: string;
+            megaPasswordEncrypted: string;
+            associatedIp: string;
+            generatedToken: string;
+            accountStatus: ManagedAccount['accountStatus'];
+            verificationStatus: ManagedAccount['verificationStatus'];
+            serviceMessage: string;
+          }>;
+        };
+        if (!res.ok || !Array.isArray(data.items)) {
+          throw new Error(data.error || 'Account save failed.');
+        }
+        const created = data.items.map((item) => ({
+          id: item.id,
+          ownerId: `super-admin:${adminSession.username.toLowerCase()}`,
+          accountNumber: item.accountNumber,
+          platform: input.platform,
+          username: item.username,
+          gmailAddress: item.gmailAddress,
+          gmailPasswordEncrypted: item.gmailPasswordEncrypted,
+          megaEmail: item.megaEmail,
+          megaPasswordEncrypted: item.megaPasswordEncrypted,
+          associatedIp: item.associatedIp,
+          generatedToken: item.generatedToken,
+          tokenBalance: 999999999,
+          accountStatus: item.accountStatus,
+          verificationStatus: item.verificationStatus,
+          isDemo: false,
+          notes: item.serviceMessage,
+          createdAtMs: Date.now(),
+          updatedAtMs: Date.now(),
+        }));
+        await loadAdminWorkspace(adminSession);
+        return created;
+      }
 
       if (user) {
         const res = await authFetch('/api/provision/prepare', {
@@ -923,11 +1018,27 @@ export function useWorkspaceData() {
       });
       return createdDemo;
     },
-    [user, accounts, tokens, ads, postingHistory, appendLog, loadAuthenticatedWorkspace, persistDemo],
+    [adminSession, user, accounts, tokens, ads, postingHistory, appendLog, loadAdminWorkspace, loadAuthenticatedWorkspace, persistDemo],
   );
 
   const revealPasswords = useCallback(
     async (account: ManagedAccount): Promise<{ gmailPassword: string; megaPassword: string }> => {
+      if (adminSession) {
+        const res = await adminFetch(
+          adminSession,
+          `/api/admin/accounts/${encodeURIComponent(account.id)}/credentials`,
+          { method: 'POST' },
+        );
+        const data = (await res.json()) as {
+          gmailPassword?: string;
+          megaPassword?: string;
+          error?: string;
+        };
+        if (!res.ok || typeof data.gmailPassword !== 'string' || typeof data.megaPassword !== 'string') {
+          throw new Error(data.error || 'Unable to reveal account credentials.');
+        }
+        return { gmailPassword: data.gmailPassword, megaPassword: data.megaPassword };
+      }
       if (account.isDemo || !user) {
         return getLocalAccountSecrets(account);
       }
@@ -952,7 +1063,7 @@ export function useWorkspaceData() {
         megaPassword: data.megaPassword,
       };
     },
-    [user],
+    [adminSession, user],
   );
 
   const updateAccountRecord = useCallback(
@@ -1005,7 +1116,25 @@ export function useWorkspaceData() {
           ? Math.min(1000000, Math.max(0, Math.floor(updates.tokenBalance)))
           : getAccountTokenBalance(account);
 
-      if (user) {
+      if (adminSession) {
+        if (adminSession.role !== 'super_admin') {
+          throw new Error('Client viewer accounts are read-only.');
+        }
+        const res = await adminFetch(
+          adminSession,
+          `/api/admin/accounts/${encodeURIComponent(account.id)}`,
+          {
+            method: 'PATCH',
+            body: JSON.stringify({
+              ...updates,
+              tokenBalance: nextTokenBalance,
+            }),
+          },
+        );
+        const data = (await res.json()) as { error?: string };
+        if (!res.ok) throw new Error(data.error || 'Unable to update saved account.');
+        await loadAdminWorkspace(adminSession);
+      } else if (user) {
         const path = `accounts/${account.id}`;
         try {
           await updateDoc(doc(db, 'accounts', account.id), {
@@ -1070,14 +1199,26 @@ export function useWorkspaceData() {
         details: `Status: ${updates.accountStatus} · Verification: ${updates.verificationStatus}`,
       });
     },
-    [user, appendLog, loadAuthenticatedWorkspace, persistDemo],
+    [adminSession, user, appendLog, loadAdminWorkspace, loadAuthenticatedWorkspace, persistDemo],
   );
 
   const adjustAccountTokens = useCallback(
     async (account: ManagedAccount, delta: number) => {
       const current = getAccountTokenBalance(account);
       const nextBalance = Math.min(1000000, Math.max(0, Math.floor(current + delta)));
-      if (user) {
+      if (adminSession) {
+        if (adminSession.role !== 'super_admin') {
+          throw new Error('Client viewer accounts are read-only.');
+        }
+        const res = await adminFetch(
+          adminSession,
+          `/api/admin/accounts/${encodeURIComponent(account.id)}`,
+          { method: 'PATCH', body: JSON.stringify({ tokenBalance: nextBalance }) },
+        );
+        const data = (await res.json()) as { error?: string };
+        if (!res.ok) throw new Error(data.error || 'Unable to update saved account.');
+        await loadAdminWorkspace(adminSession);
+      } else if (user) {
         const path = `accounts/${account.id}`;
         try {
           await updateDoc(doc(db, 'accounts', account.id), {
@@ -1088,20 +1229,34 @@ export function useWorkspaceData() {
           handleFirestoreError(err, OperationType.UPDATE, path);
         }
       }
-      setAccounts((prev) => {
-        const next = prev.map((a) =>
-          a.id === account.id ? { ...a, tokenBalance: nextBalance, updatedAtMs: Date.now() } : a,
-        );
-        if (!user) persistDemo({ accounts: next });
-        return next;
-      });
+      if (!adminSession) {
+        setAccounts((prev) => {
+          const next = prev.map((a) =>
+            a.id === account.id ? { ...a, tokenBalance: nextBalance, updatedAtMs: Date.now() } : a,
+          );
+          if (!user) persistDemo({ accounts: next });
+          return next;
+        });
+      }
     },
-    [user, persistDemo],
+    [adminSession, user, loadAdminWorkspace, persistDemo],
   );
 
   const deleteAccountRecord = useCallback(
     async (account: ManagedAccount) => {
-      if (user) {
+      if (adminSession) {
+        if (adminSession.role !== 'super_admin') {
+          throw new Error('Client viewer accounts are read-only.');
+        }
+        const res = await adminFetch(
+          adminSession,
+          `/api/admin/accounts/${encodeURIComponent(account.id)}`,
+          { method: 'DELETE' },
+        );
+        const data = (await res.json()) as { error?: string };
+        if (!res.ok) throw new Error(data.error || 'Unable to delete saved account.');
+        await loadAdminWorkspace(adminSession);
+      } else if (user) {
         const path = `accounts/${account.id}`;
         try {
           await deleteDoc(doc(db, 'accounts', account.id));
@@ -1124,7 +1279,7 @@ export function useWorkspaceData() {
         details: `Removed account #${account.accountNumber} after confirmation.`,
       });
     },
-    [user, appendLog, persistDemo],
+    [adminSession, user, appendLog, loadAdminWorkspace, persistDemo],
   );
 
   const openBrowserForAccount = useCallback(
@@ -1836,6 +1991,77 @@ export function useWorkspaceData() {
       const shouldAutoQueue = options.autoQueueAd !== false;
       const maxNum = accounts.reduce((m, a) => Math.max(m, a.accountNumber), 0);
 
+      if (adminSession) {
+        if (adminSession.role !== 'super_admin') {
+          throw new Error('Client viewer accounts are read-only.');
+        }
+        const created: ManagedAccount[] = [];
+        for (const row of rows) {
+          const res = await adminFetch(adminSession, '/api/provision/prepare', {
+            method: 'POST',
+            body: JSON.stringify({
+              platform: options.platform,
+              quantity: 1,
+              username: row.username,
+              gmailAddress: row.gmailAddress,
+              gmailPassword: row.gmailPassword,
+              megaEmail: row.megaEmail,
+              megaPassword: row.megaPassword,
+              associatedIp: row.associatedIp,
+              oneClick: false,
+              markVerified: options.markVerified,
+              autoQueueAd: false,
+            }),
+          });
+          const data = (await res.json()) as {
+            error?: string;
+            items?: Array<{
+              id: string;
+              accountNumber: number;
+              username: string;
+              gmailAddress: string;
+              gmailPasswordEncrypted: string;
+              megaEmail: string;
+              megaPasswordEncrypted: string;
+              associatedIp: string;
+              generatedToken: string;
+              accountStatus: ManagedAccount['accountStatus'];
+              verificationStatus: ManagedAccount['verificationStatus'];
+              serviceMessage: string;
+              createdAtMs?: number;
+              updatedAtMs?: number;
+            }>;
+          };
+          const item = data.items?.[0];
+          if (!res.ok || !item?.id) {
+            throw new Error(data.error || `Failed importing row ${row.rowNumber} (${row.megaEmail}).`);
+          }
+          const savedAt = Date.now();
+          created.push({
+            id: item.id,
+            ownerId: `super-admin:${adminSession.username.toLowerCase()}`,
+            accountNumber: item.accountNumber,
+            platform: options.platform,
+            username: item.username,
+            gmailAddress: item.gmailAddress,
+            gmailPasswordEncrypted: item.gmailPasswordEncrypted,
+            megaEmail: item.megaEmail,
+            megaPasswordEncrypted: item.megaPasswordEncrypted,
+            associatedIp: item.associatedIp,
+            generatedToken: item.generatedToken,
+            tokenBalance: 999999999,
+            accountStatus: item.accountStatus,
+            verificationStatus: item.verificationStatus,
+            isDemo: false,
+            notes: item.serviceMessage,
+            createdAtMs: item.createdAtMs ?? savedAt,
+            updatedAtMs: item.updatedAtMs ?? savedAt,
+          });
+        }
+        await loadAdminWorkspace(adminSession);
+        return created;
+      }
+
       if (user) {
         const created: ManagedAccount[] = [];
         for (let i = 0; i < rows.length; i += 1) {
@@ -2091,7 +2317,21 @@ export function useWorkspaceData() {
     async (selected: ManagedAccount[], nextStatus: ManagedAccount['accountStatus']) => {
       if (selected.length === 0) return;
       const idSet = new Set(selected.map((a) => a.id));
-      if (user) {
+      if (adminSession) {
+        if (adminSession.role !== 'super_admin') {
+          throw new Error('Client viewer accounts are read-only.');
+        }
+        for (const acc of selected) {
+          const res = await adminFetch(
+            adminSession,
+            `/api/admin/accounts/${encodeURIComponent(acc.id)}`,
+            { method: 'PATCH', body: JSON.stringify({ accountStatus: nextStatus }) },
+          );
+          const data = (await res.json()) as { error?: string };
+          if (!res.ok) throw new Error(data.error || `Unable to update account ${acc.id}.`);
+        }
+        await loadAdminWorkspace(adminSession);
+      } else if (user) {
         for (const acc of selected) {
           try {
             await updateDoc(doc(db, 'accounts', acc.id), {
@@ -2120,14 +2360,28 @@ export function useWorkspaceData() {
         details: `Status updated in bulk to ${nextStatus}.`,
       });
     },
-    [user, appendLog, loadAuthenticatedWorkspace, persistDemo],
+    [adminSession, user, appendLog, loadAdminWorkspace, loadAuthenticatedWorkspace, persistDemo],
   );
 
   const bulkDeleteAccounts = useCallback(
     async (selected: ManagedAccount[]) => {
       if (selected.length === 0) return;
       const idSet = new Set(selected.map((a) => a.id));
-      if (user) {
+      if (adminSession) {
+        if (adminSession.role !== 'super_admin') {
+          throw new Error('Client viewer accounts are read-only.');
+        }
+        for (const acc of selected) {
+          const res = await adminFetch(
+            adminSession,
+            `/api/admin/accounts/${encodeURIComponent(acc.id)}`,
+            { method: 'DELETE' },
+          );
+          const data = (await res.json()) as { error?: string };
+          if (!res.ok) throw new Error(data.error || `Unable to delete account ${acc.id}.`);
+        }
+        await loadAdminWorkspace(adminSession);
+      } else if (user) {
         for (const acc of selected) {
           try {
             await deleteDoc(doc(db, 'accounts', acc.id));
@@ -2151,7 +2405,7 @@ export function useWorkspaceData() {
         details: 'Removed selected account records.',
       });
     },
-    [user, appendLog, persistDemo],
+    [adminSession, user, appendLog, loadAdminWorkspace, persistDemo],
   );
 
   const bulkUpdateAdStatus = useCallback(

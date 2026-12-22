@@ -24,3 +24,9 @@ View your app in AI Studio: https://ai.studio/apps/07aade53-9cd8-4c19-884c-06b69
 1. Create a new Blueprint in Render from this GitHub repository.
 2. Set `SUPER_ADMIN_PASSWORDS` when prompted. The Blueprint generates session and credential-encryption secrets.
 3. Use the Render service URL for the full app. GitHub Pages only hosts the frontend and cannot provide the authentication API.
+
+## Shared account testing
+
+The Super Admin workspace saves account records to the configured Firebase Firestore database. In Render, set `FIREBASE_SERVICE_ACCOUNT_JSON` to a service-account JSON key for the same Firebase project, then set `CLIENT_VIEWER_USERNAME` and `CLIENT_VIEWER_PASSWORD` for a separate, read-only client login. Keep these values in Render's environment settings, not in source control or chat.
+
+The Client Viewer can inspect account details and reveal stored credentials, but cannot create or modify records. Account passwords are encrypted with `CREDENTIAL_ENCRYPTION_KEY` before they are stored; keep that Render secret stable so existing credentials remain decryptable.

@@ -14,18 +14,12 @@ import {
   Sun,
   UserCheck,
 } from 'lucide-react';
-
-export interface SuperAdminSession {
-  token: string;
-  username: string;
-  role: 'super_admin';
-  expiresAt: number;
-}
+import type { AdminSession } from '../types.ts';
 
 interface LoginPageProps {
   theme: 'light' | 'dark';
   onToggleTheme: () => void;
-  onSuperAdminAuthenticated: (session: SuperAdminSession) => void;
+  onSuperAdminAuthenticated: (session: AdminSession) => void;
   onSignInWithGoogle: () => Promise<void>;
 }
 
@@ -46,6 +40,7 @@ export function LoginPage({
   const [googleBusy, setGoogleBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [authServerUnavailable, setAuthServerUnavailable] = useState(false);
+  const [clientViewerAvailable, setClientViewerAvailable] = useState(false);
   const isGitHubPages = window.location.hostname.endsWith('.github.io');
 
   useEffect(() => {
@@ -53,11 +48,16 @@ export function LoginPage({
     fetch('/api/auth/admin/status')
       .then(async (res) => {
         if (!res.ok) throw new Error('Unable to check login status.');
-        return (await res.json()) as { needsSetup: boolean; usernameHint?: string };
+        return (await res.json()) as {
+          needsSetup: boolean;
+          usernameHint?: string;
+          clientViewerAvailable?: boolean;
+        };
       })
       .then((data) => {
         if (cancelled) return;
         setNeedsSetup(Boolean(data.needsSetup));
+        setClientViewerAvailable(Boolean(data.clientViewerAvailable));
         if (data.usernameHint) setUsername(data.usernameHint);
       })
       .catch(() => {
@@ -83,7 +83,7 @@ export function LoginPage({
 
     const trimmedUser = username.trim();
     if (!trimmedUser || !password) {
-      setErrorMsg('Enter both your Super Admin username and password.');
+      setErrorMsg('Enter both your username and password.');
       return;
     }
 
@@ -112,11 +112,16 @@ export function LoginPage({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });
-      const data = (await res.json().catch(() => ({}))) as Partial<SuperAdminSession> & {
+      const data = (await res.json().catch(() => ({}))) as Partial<AdminSession> & {
         error?: string;
       };
 
-      if (!res.ok || !data.token || !data.username) {
+      if (
+        !res.ok ||
+        !data.token ||
+        !data.username ||
+        (data.role !== 'super_admin' && data.role !== 'client_viewer')
+      ) {
         if (res.status === 409 && needsSetup) {
           setNeedsSetup(false);
         } else if (res.status === 409 && !needsSetup) {
@@ -129,7 +134,7 @@ export function LoginPage({
       onSuperAdminAuthenticated({
         token: data.token,
         username: data.username,
-        role: 'super_admin',
+        role: data.role,
         expiresAt: typeof data.expiresAt === 'number' ? data.expiresAt : Date.now() + 12 * 3600 * 1000,
       });
     } catch {
@@ -184,7 +189,7 @@ export function LoginPage({
                 MegaPersonals Automation
               </p>
               <h1 className="font-display font-bold text-2xl sm:text-3xl text-white mt-1 leading-tight">
-                Super Admin Control Portal
+                Account Access Portal
               </h1>
               <p className="text-sm text-slate-300 mt-2 leading-relaxed">
                 Manage authorized accounts, US city-targeted Women Seeking Men ad queues, tokens, and isolated browser sessions from one dashboard.
@@ -214,7 +219,7 @@ export function LoginPage({
             <div>
               <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-700 dark:text-blue-400 mb-1.5">
                 <KeyRound className="w-3.5 h-3.5" />
-                {needsSetup ? 'First-Time Super Admin Setup' : 'Super Admin Sign In'}
+                {needsSetup ? 'First-Time Super Admin Setup' : 'Secure Account Sign In'}
               </div>
               <h2 className="font-display font-bold text-xl text-slate-900 dark:text-white">
                 {needsSetup ? 'Set Super Admin Passwords' : 'Welcome back'}
@@ -222,7 +227,9 @@ export function LoginPage({
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
                 {needsSetup
                   ? 'Create your primary password (and optional backup password) for the Super Admin account, or set SUPER_ADMIN_PASSWORDS in Settings → Secrets.'
-                  : 'Enter your Super Admin username and password to unlock the dashboard.'}
+                  : clientViewerAvailable
+                    ? 'Sign in with your Super Admin or client-viewer credentials.'
+                    : 'Enter your Super Admin username and password to unlock the dashboard.'}
               </p>
             </div>
 
