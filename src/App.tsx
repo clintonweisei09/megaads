@@ -124,7 +124,6 @@ function WorkspaceApp() {
     updateAccountRecord,
     adjustAccountTokens,
     deleteAccountRecord,
-    openBrowserForAccount,
     refreshBrowserSession,
     interactBrowserSession,
     closeBrowserSession,
@@ -226,7 +225,6 @@ function WorkspaceApp() {
   const [browserModalOpen, setBrowserModalOpen] = useState(false);
   const [activeSession, setActiveSession] = useState<BrowserSessionRecord | null>(null);
   const [activeBrowserAccount, setActiveBrowserAccount] = useState<ManagedAccount | null>(null);
-  const [queuedAdId, setQueuedAdId] = useState<string | undefined>(undefined);
   const [launchingBrowser, setLaunchingBrowser] = useState(false);
   const [browserLaunchError, setBrowserLaunchError] = useState<string | null>(null);
 
@@ -236,30 +234,14 @@ function WorkspaceApp() {
     [sessions],
   );
 
-  const handleOpenBrowser = async (account: ManagedAccount, queuedAd?: AdvertisementRecord) => {
-    setQueuedAdId(queuedAd?.id);
-    setBrowserModalOpen(true);
-    setActiveSession(null);
-    setActiveBrowserAccount(account);
-    setBrowserLaunchError(null);
-    setLaunchingBrowser(true);
-    try {
-      const sess = await openBrowserForAccount(account);
-      setActiveSession(sess);
-    } catch (error) {
-      setBrowserLaunchError(
-        error instanceof Error ? error.message : 'Unable to launch isolated browser.',
-      );
-    } finally {
-      setLaunchingBrowser(false);
-    }
+  const handleOpenBrowser = (_account?: ManagedAccount, _queuedAd?: AdvertisementRecord) => {
+    window.open('https://megapersonals.eu/', '_blank', 'noopener,noreferrer');
   };
 
   const handleAutoLoginLatest = () => {
     const target = accounts.find((a) => a.accountStatus === 'Active') ?? accounts[0];
     if (target) {
-      const linkedAd = ads.find((a) => a.accountId === target.id);
-      void handleOpenBrowser(target, linkedAd);
+      handleOpenBrowser();
     }
   };
 
@@ -855,7 +837,6 @@ function WorkspaceApp() {
           session={activeSession}
           account={activeBrowserAccount}
           ads={ads}
-          initialAdId={queuedAdId}
           launching={launchingBrowser}
           launchError={browserLaunchError}
           onRefresh={handleRefreshSession}
