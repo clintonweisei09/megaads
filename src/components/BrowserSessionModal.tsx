@@ -143,8 +143,18 @@ export function BrowserSessionModal({
     if (!session || !onInteract || session.sessionStatus === 'Closed') return;
     const rect = e.currentTarget.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
-    const x = Math.round(((e.clientX - rect.left) / rect.width) * 1280);
-    const y = Math.round(((e.clientY - rect.top) / rect.height) * 760);
+    const viewportWidth = e.currentTarget.naturalWidth || 1280;
+    const viewportHeight = e.currentTarget.naturalHeight || 760;
+    const scale = Math.min(rect.width / viewportWidth, rect.height / viewportHeight);
+    const renderedWidth = viewportWidth * scale;
+    const renderedHeight = viewportHeight * scale;
+    const offsetX = (rect.width - renderedWidth) / 2;
+    const offsetY = (rect.height - renderedHeight) / 2;
+    const imageX = e.clientX - rect.left - offsetX;
+    const imageY = e.clientY - rect.top - offsetY;
+    if (imageX < 0 || imageY < 0 || imageX > renderedWidth || imageY > renderedHeight) return;
+    const x = Math.min(viewportWidth - 1, Math.max(0, Math.round(imageX / scale)));
+    const y = Math.min(viewportHeight - 1, Math.max(0, Math.round(imageY / scale)));
     void sendAction({ type: 'click', x, y });
   };
 

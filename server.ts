@@ -964,15 +964,46 @@ app.post('/api/browser/open', requireAuth, async (req: AuthRequest, res) => {
       res.status(400).json({ error: 'accountId is required.' });
       return;
     }
-    if (!isValidEmail(megaEmail)) {
+    const safeAccountId = accountId.trim();
+    if (safeAccountId.length > 128 || safeAccountId.includes('/')) {
+      res.status(400).json({ error: 'Invalid account id.' });
+      return;
+    }
+
+    let resolvedMegaEmail = megaEmail;
+    let resolvedMegaPasswordEncrypted = megaPasswordEncrypted;
+    if (hasPortalRole(req.user, 'super_admin')) {
+      if (!adminFirestore) {
+        res.status(503).json({
+          error: 'Shared account storage is not configured. Add FIREBASE_SERVICE_ACCOUNT_JSON in Render.',
+        });
+        return;
+      }
+      const accountSnapshot = await adminFirestore
+        .collection('shared_accounts')
+        .doc(safeAccountId)
+        .get();
+      const accountData = accountSnapshot.data();
+      if (!accountSnapshot.exists || accountData?.['workspaceId'] !== SHARED_CLIENT_WORKSPACE_ID) {
+        res.status(404).json({ error: 'Shared account not found.' });
+        return;
+      }
+      resolvedMegaEmail = accountData['megaEmail'];
+      resolvedMegaPasswordEncrypted = accountData['megaPasswordEncrypted'];
+    }
+
+    if (!isValidEmail(resolvedMegaEmail)) {
       res.status(400).json({ error: 'Valid account email is required.' });
       return;
     }
 
     let megaPassword: string | undefined;
-    if (typeof megaPasswordEncrypted === 'string' && isEncryptedPayload(megaPasswordEncrypted)) {
+    if (
+      typeof resolvedMegaPasswordEncrypted === 'string' &&
+      isEncryptedPayload(resolvedMegaPasswordEncrypted)
+    ) {
       try {
-        megaPassword = decryptCredential(megaPasswordEncrypted);
+        megaPassword = decryptCredential(resolvedMegaPasswordEncrypted);
       } catch {
         megaPassword = undefined;
       }
@@ -980,8 +1011,8 @@ app.post('/api/browser/open', requireAuth, async (req: AuthRequest, res) => {
 
     const session = await browserManager.openSession({
       ownerId: uid,
-      accountId: accountId.trim(),
-      megaEmail,
+      accountId: safeAccountId,
+      megaEmail: resolvedMegaEmail,
       megaPassword,
       timeoutSec: typeof timeoutSec === 'number' ? timeoutSec : 25,
     });

@@ -1289,18 +1289,28 @@ export function useWorkspaceData(adminSession: AdminSession | null = null) {
 
   const openBrowserForAccount = useCallback(
     async (account: ManagedAccount): Promise<BrowserSessionRecord> => {
-      const endpoint = user ? '/api/browser/open' : '/api/demo/browser-open';
-      const localSecrets = !user ? getLocalAccountSecrets(account) : null;
+      const authenticated = Boolean(user || adminSession);
+      const endpoint = authenticated ? '/api/browser/open' : '/api/demo/browser-open';
+      const localSecrets = !authenticated ? getLocalAccountSecrets(account) : null;
       const payload = {
-        accountId: user ? account.id : account.id.startsWith('demo-') ? account.id : `demo-${account.id}`,
+        accountId: authenticated
+          ? account.id
+          : account.id.startsWith('demo-')
+            ? account.id
+            : `demo-${account.id}`,
         megaEmail: account.megaEmail,
         megaPasswordEncrypted: user ? account.megaPasswordEncrypted : undefined,
-        megaPassword: !user ? localSecrets?.megaPassword : undefined,
+        megaPassword: !authenticated ? localSecrets?.megaPassword : undefined,
         timeoutSec: settings.browserTimeoutSec,
       };
-      const res = user
-        ? await authFetch(endpoint, { method: 'POST', body: JSON.stringify(payload) })
-        : await fetch(endpoint, {
+      const res = adminSession
+        ? await adminFetch(adminSession, endpoint, {
+            method: 'POST',
+            body: JSON.stringify(payload),
+          })
+        : user
+          ? await authFetch(endpoint, { method: 'POST', body: JSON.stringify(payload) })
+          : await fetch(endpoint, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload),
@@ -1351,7 +1361,7 @@ export function useWorkspaceData(adminSession: AdminSession | null = null) {
 
       const fullSession: BrowserSessionRecord = {
         id: sessionDocId,
-        ownerId: user?.uid ?? 'demo-operator',
+        ownerId: s.ownerId,
         accountId: account.id,
         megaEmail: account.megaEmail,
         sessionStatus: s.sessionStatus,
@@ -1367,7 +1377,7 @@ export function useWorkspaceData(adminSession: AdminSession | null = null) {
 
       setSessions((prev) => {
         const next = [fullSession, ...prev];
-        if (!user) persistDemo({ sessions: next });
+        if (!user && !adminSession) persistDemo({ sessions: next });
         return next;
       });
 
@@ -1381,15 +1391,20 @@ export function useWorkspaceData(adminSession: AdminSession | null = null) {
 
       return fullSession;
     },
-    [user, settings.browserTimeoutSec, appendLog, persistDemo],
+    [adminSession, user, settings.browserTimeoutSec, appendLog, persistDemo],
   );
 
   const refreshBrowserSession = useCallback(
     async (session: BrowserSessionRecord): Promise<BrowserSessionRecord> => {
-      const endpoint = user
+      const authenticated = Boolean(user || adminSession);
+      const endpoint = authenticated
         ? `/api/browser/session/${encodeURIComponent(session.id)}`
         : `/api/demo/browser-session/${encodeURIComponent(session.id)}`;
-      const res = user ? await authFetch(endpoint) : await fetch(endpoint);
+      const res = adminSession
+        ? await adminFetch(adminSession, endpoint)
+        : user
+          ? await authFetch(endpoint)
+          : await fetch(endpoint);
       const data = (await res.json()) as {
         error?: string;
         session?: {
@@ -1439,12 +1454,12 @@ export function useWorkspaceData(adminSession: AdminSession | null = null) {
       if (updated.sessionStatus === 'Launching') return updated;
       setSessions((prev) => {
         const next = prev.map((item) => (item.id === session.id ? updated : item));
-        if (!user) persistDemo({ sessions: next });
+        if (!user && !adminSession) persistDemo({ sessions: next });
         return next;
       });
       return updated;
     },
-    [user, persistDemo],
+    [adminSession, user, persistDemo],
   );
 
   const interactBrowserSession = useCallback(
@@ -1459,21 +1474,27 @@ export function useWorkspaceData(adminSession: AdminSession | null = null) {
         | { type: 'fillCredentials'; email: string; megaPasswordEncrypted?: string; password?: string }
         | { type: 'fillAd'; title: string; description: string; locationLabel?: string },
     ): Promise<BrowserSessionRecord> => {
-      const endpoint = user
+      const authenticated = Boolean(user || adminSession);
+      const endpoint = authenticated
         ? `/api/browser/interact/${encodeURIComponent(session.id)}`
         : `/api/demo/browser-interact/${encodeURIComponent(session.id)}`;
 
       let outgoingAction = action;
-      if (!user && action.type === 'fillCredentials' && !action.password) {
+      if (!authenticated && action.type === 'fillCredentials' && !action.password) {
         const matched = accounts.find((a) => a.id === session.accountId || a.megaEmail === action.email);
         if (matched) {
           outgoingAction = { ...action, password: getLocalAccountSecrets(matched).megaPassword };
         }
       }
 
-      const res = user
-        ? await authFetch(endpoint, { method: 'POST', body: JSON.stringify(outgoingAction) })
-        : await fetch(endpoint, {
+      const res = adminSession
+        ? await adminFetch(adminSession, endpoint, {
+            method: 'POST',
+            body: JSON.stringify(outgoingAction),
+          })
+        : user
+          ? await authFetch(endpoint, { method: 'POST', body: JSON.stringify(outgoingAction) })
+          : await fetch(endpoint, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(outgoingAction),
@@ -1505,22 +1526,25 @@ export function useWorkspaceData(adminSession: AdminSession | null = null) {
       };
       setSessions((prev) => {
         const next = prev.map((item) => (item.id === session.id ? updated : item));
-        if (!user) persistDemo({ sessions: next });
+        if (!user && !adminSession) persistDemo({ sessions: next });
         return next;
       });
       return updated;
     },
-    [user, accounts, persistDemo],
+    [adminSession, user, accounts, persistDemo],
   );
 
   const closeBrowserSession = useCallback(
     async (session: BrowserSessionRecord): Promise<void> => {
-      const endpoint = user
+      const authenticated = Boolean(user || adminSession);
+      const endpoint = authenticated
         ? `/api/browser/close/${encodeURIComponent(session.id)}`
         : `/api/demo/browser-close/${encodeURIComponent(session.id)}`;
-      const res = user
-        ? await authFetch(endpoint, { method: 'POST' })
-        : await fetch(endpoint, { method: 'POST' });
+      const res = adminSession
+        ? await adminFetch(adminSession, endpoint, { method: 'POST' })
+        : user
+          ? await authFetch(endpoint, { method: 'POST' })
+          : await fetch(endpoint, { method: 'POST' });
       if (!res.ok && res.status !== 404) {
         const data = (await res.json().catch(() => ({}))) as { error?: string };
         throw new Error(data.error || 'Failed to close browser session.');
@@ -1558,7 +1582,7 @@ export function useWorkspaceData(adminSession: AdminSession | null = null) {
             ? { ...item, sessionStatus: 'Closed' as const, updatedAtMs: Date.now() }
             : item,
         );
-        if (!user) persistDemo({ sessions: next });
+        if (!user && !adminSession) persistDemo({ sessions: next });
         return next;
       });
 
@@ -1570,7 +1594,7 @@ export function useWorkspaceData(adminSession: AdminSession | null = null) {
         details: `Profile ${session.isolationProfile} terminated.`,
       });
     },
-    [user, appendLog, persistDemo],
+    [adminSession, user, appendLog, persistDemo],
   );
 
   const saveAdvertisement = useCallback(
