@@ -108,29 +108,43 @@ class IsolatedBrowserManager {
     page: Page,
     email: string,
     password?: string,
-  ): Promise<boolean> {
-    try {
-      const emailInput = page
+  ): Promise<{ emailFilled: boolean; passwordFilled: boolean }> {
+    let emailInput = page
+      .locator(
+        'input[type="email"], input[autocomplete="username"], input[name*="email" i], input[name*="user" i], input[name*="login" i], input[id*="email" i], input[id*="user" i], input[placeholder*="email" i], input[placeholder*="user" i]',
+      )
+      .first();
+    let emailReady = await emailInput
+      .waitFor({ state: 'visible', timeout: 5000 })
+      .then(() => true, () => false);
+    if (!emailReady) {
+      emailInput = page
         .locator(
-          'input[name*="email" i], input[name*="user" i], input[placeholder*="email" i], input[type="email"]',
+          'form input[type="text"]:not([name*="captcha" i]):not([id*="captcha" i]):not([placeholder*="code" i])',
         )
         .first();
-      const hasEmail = (await emailInput.count()) > 0 && (await emailInput.isVisible().catch(() => false));
-      if (!hasEmail) {
-        return false;
-      }
-      await emailInput.fill(email);
-
-      if (password) {
-        const passwordInput = page.locator('input[type="password"]').first();
-        if ((await passwordInput.count()) > 0 && (await passwordInput.isVisible().catch(() => false))) {
-          await passwordInput.fill(password);
-        }
-      }
-      return true;
-    } catch {
-      return false;
+      emailReady = await emailInput
+        .waitFor({ state: 'visible', timeout: 1000 })
+        .then(() => true, () => false);
     }
+    if (!emailReady) {
+      return { emailFilled: false, passwordFilled: false };
+    }
+    await emailInput.fill(email);
+
+    if (!password) {
+      return { emailFilled: true, passwordFilled: false };
+    }
+
+    const passwordInput = page.locator('input[type="password"]').first();
+    const passwordReady = await passwordInput
+      .waitFor({ state: 'visible', timeout: 3000 })
+      .then(() => true, () => false);
+    if (!passwordReady) {
+      return { emailFilled: true, passwordFilled: false };
+    }
+    await passwordInput.fill(password);
+    return { emailFilled: true, passwordFilled: true };
   }
 
   private async hasChallengeOrCaptcha(page: Page): Promise<boolean> {
@@ -232,6 +246,7 @@ class IsolatedBrowserManager {
     page: Page,
     credentialsFilled = false,
     autoSubmitted = false,
+    emailFilled = credentialsFilled,
   ): Promise<{
     sessionStatus: BrowserSessionStatus;
     loginStatus: BrowserLoginStatus;
@@ -295,11 +310,15 @@ class IsolatedBrowserManager {
       const msg = hasImageCaptcha
         ? credentialsFilled
           ? 'MegaPersonals login page is open with your account credentials filled. Click the CAPTCHA field in the viewport, enter the code below, and submit.'
-          : 'MegaPersonals login page is open in an isolated browser session. Enter your email, password, and image code directly in the interactive viewport.'
+          : emailFilled
+            ? 'Your saved email is filled. Enter the password and complete the CAPTCHA directly in the interactive viewport.'
+            : 'MegaPersonals login page is open in an isolated browser session. Enter your email, password, and image code directly in the interactive viewport.'
         : autoSubmitted
           ? 'Credentials were submitted automatically, and MegaPersonals stayed on the login page. Check the credentials or complete any prompt shown in the viewport.'
           : credentialsFilled
             ? 'MegaPersonals login form is open with your account credentials filled.'
+            : emailFilled
+              ? 'Your saved email is filled. Enter the password directly in the interactive viewport to continue.'
             : 'MegaPersonals login form is open in an isolated browser session.';
       return {
         sessionStatus: 'Active',
@@ -340,8 +359,8 @@ class IsolatedBrowserManager {
   ): Promise<void> {
     const { context, page } = record;
     try {
-      await page.goto(OFFICIAL_HOME_URL, {
-        waitUntil: 'domcontentloaded',
+      await page.goto(hasSavedStorage ? OFFICIAL_HOME_URL : OFFICIAL_PORTAL_URL, {
+        waitUntil: 'commit',
         timeout: timeoutMs,
       });
       let filled = await this.fillLoginFieldsIfPresent(
@@ -349,9 +368,9 @@ class IsolatedBrowserManager {
         params.megaEmail,
         params.megaPassword,
       );
-      if (!filled && !hasSavedStorage && params.megaPassword) {
+      if (!filled.emailFilled && hasSavedStorage && params.megaPassword) {
         await page.goto(OFFICIAL_PORTAL_URL, {
-          waitUntil: 'domcontentloaded',
+          waitUntil: 'commit',
           timeout: timeoutMs,
         });
         filled = await this.fillLoginFieldsIfPresent(
@@ -361,10 +380,15 @@ class IsolatedBrowserManager {
         );
       }
       const autoSubmitted =
-        filled && Boolean(params.megaPassword)
+        filled.emailFilled && filled.passwordFilled
           ? await this.submitLoginIfNoChallenge(page)
           : false;
-      let inspected = await this.inspectPageState(page, filled, autoSubmitted);
+      let inspected = await this.inspectPageState(
+        page,
+        filled.emailFilled && filled.passwordFilled,
+        autoSubmitted,
+        filled.emailFilled,
+      );
       if (inspected.loginStatus === 'Authenticated') {
         await this.persistStorageIfAuthenticated(
           context,
@@ -372,11 +396,18 @@ class IsolatedBrowserManager {
           record.accountId,
           inspected.loginStatus,
         );
-        await page.goto(OFFICIAL_HOME_URL, {
-          waitUntil: 'domcontentloaded',
-          timeout: timeoutMs,
-        });
-        inspected = await this.inspectPageState(page, filled, autoSubmitted);
+        if (new URL(page.url()).pathname !== '/') {
+          await page.goto(OFFICIAL_HOME_URL, {
+            waitUntil: 'commit',
+            timeout: timeoutMs,
+          });
+          inspected = await this.inspectPageState(
+            page,
+            filled.emailFilled && filled.passwordFilled,
+            autoSubmitted,
+            filled.emailFilled,
+          );
+        }
         if (inspected.sessionStatus === 'Active') {
           inspected = {
             ...inspected,
@@ -485,6 +516,7 @@ class IsolatedBrowserManager {
     }
 
     const page = record.page;
+    let emailFilled = false;
     let credentialsFilled = false;
     let autoSubmitted = false;
     let adFilled = false;
@@ -522,12 +554,14 @@ class IsolatedBrowserManager {
         }
         await page.waitForTimeout(350);
       } else if (action.type === 'fillCredentials') {
-        credentialsFilled = await this.fillLoginFieldsIfPresent(
+        const filled = await this.fillLoginFieldsIfPresent(
           page,
           action.email,
           action.password,
         );
-        if (credentialsFilled && action.password) {
+        emailFilled = filled.emailFilled;
+        credentialsFilled = filled.emailFilled && filled.passwordFilled;
+        if (credentialsFilled) {
           autoSubmitted = await this.submitLoginIfNoChallenge(page);
         }
         await page.waitForTimeout(200);
@@ -545,7 +579,12 @@ class IsolatedBrowserManager {
       // Fall through and inspect whatever state the page is in
     }
 
-    const inspected = await this.inspectPageState(page, credentialsFilled, autoSubmitted);
+    const inspected = await this.inspectPageState(
+      page,
+      credentialsFilled,
+      autoSubmitted,
+      emailFilled,
+    );
     record.sessionStatus = inspected.sessionStatus;
     record.loginStatus = inspected.loginStatus;
     record.pageTitle = inspected.pageTitle;
@@ -573,6 +612,9 @@ class IsolatedBrowserManager {
       return null;
     }
     if (record.sessionStatus === 'Closed') {
+      return this.serialize(record);
+    }
+    if (record.sessionStatus === 'Launching') {
       return this.serialize(record);
     }
     const inspected = await this.inspectPageState(record.page);
