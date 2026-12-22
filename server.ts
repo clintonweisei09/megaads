@@ -30,6 +30,7 @@ import {
 import { readDefaultAccountProfile } from './src/server/defaultAccountProfile.ts';
 import { browserManager, type BrowserInteractionAction } from './src/server/browserManager.ts';
 import {
+  buildAutoQueuedAdDraft,
   buildDemoEmailAddress,
   isValidIpOrProxyAddress,
   MAX_PROVISION_QUANTITY,
@@ -322,6 +323,9 @@ app.post('/api/provision/prepare', requireAuth, async (req: AuthRequest, res) =>
       authorizedTokenRef,
       oneClick,
       markVerified,
+      adCategory,
+      adState,
+      adCity,
     } = req.body as Record<string, unknown>;
 
     const allowedPlatforms = ['MegaPersonals + Gmail', 'MegaPersonals Only', 'Gmail Authorized Sync'];
@@ -329,6 +333,7 @@ app.post('/api/provision/prepare', requireAuth, async (req: AuthRequest, res) =>
       res.status(400).json({ error: 'Invalid platform selection.' });
       return;
     }
+    const shouldQueueSharedAds = platform !== 'Gmail Authorized Sync';
 
     const qty = Number(quantity);
     if (!Number.isInteger(qty) || qty < 1 || qty > MAX_PROVISION_QUANTITY) {
@@ -447,6 +452,9 @@ app.post('/api/provision/prepare', requireAuth, async (req: AuthRequest, res) =>
     let responseItems = preparedItems;
     if (hasPortalRole(req.user, 'super_admin') && adminFirestore) {
       const accountRefs = preparedItems.map(() => adminFirestore.collection('shared_accounts').doc());
+      const adRefs = shouldQueueSharedAds
+        ? preparedItems.map(() => adminFirestore.collection('shared_ads').doc())
+        : [];
       const counterRef = adminFirestore
         .collection('shared_workspace_counters')
         .doc(SHARED_CLIENT_WORKSPACE_ID);
@@ -491,6 +499,25 @@ app.post('/api/provision/prepare', requireAuth, async (req: AuthRequest, res) =>
               createdAt: FieldValue.serverTimestamp(),
               updatedAt: FieldValue.serverTimestamp(),
             });
+            const adRef = adRefs[index];
+            if (adRef) {
+              const adDraft = buildAutoQueuedAdDraft({
+                accountId: accountRef.id,
+                username: item.username,
+                accountIndex: firstAccountNumber + index - 1,
+                category: typeof adCategory === 'string' ? adCategory : undefined,
+                usState: typeof adState === 'string' ? adState : undefined,
+                usCity: typeof adCity === 'string' ? adCity : undefined,
+              });
+              transaction.set(adRef, {
+                workspaceId: SHARED_CLIENT_WORKSPACE_ID,
+                ownerId: req.user!.uid,
+                ...adDraft,
+                isDemo: false,
+                createdAt: FieldValue.serverTimestamp(),
+                updatedAt: FieldValue.serverTimestamp(),
+              });
+            }
           });
         });
       } catch (error) {
@@ -560,10 +587,16 @@ app.get('/api/admin/accounts', requireAuth, async (req: AuthRequest, res) => {
   }
 
   try {
-    const snapshot = await adminFirestore
-      .collection('shared_accounts')
-      .where('workspaceId', '==', SHARED_CLIENT_WORKSPACE_ID)
-      .get();
+    const [snapshot, adSnapshot] = await Promise.all([
+      adminFirestore
+        .collection('shared_accounts')
+        .where('workspaceId', '==', SHARED_CLIENT_WORKSPACE_ID)
+        .get(),
+      adminFirestore
+        .collection('shared_ads')
+        .where('workspaceId', '==', SHARED_CLIENT_WORKSPACE_ID)
+        .get(),
+    ]);
     const accounts = snapshot.docs
       .map((accountDoc: QueryDocumentSnapshot) => {
         const data = accountDoc.data();
@@ -592,7 +625,32 @@ app.get('/api/admin/accounts', requireAuth, async (req: AuthRequest, res) => {
         (a: { accountNumber: number }, b: { accountNumber: number }) =>
           a.accountNumber - b.accountNumber,
       );
-    res.json({ accounts });
+    const ads = adSnapshot.docs.map((adDoc: QueryDocumentSnapshot) => {
+      const data = adDoc.data();
+      const draftStatus = data['draftStatus'] === 'Ready' ? 'Ready' : 'Draft';
+      const publishingStatus =
+        data['publishingStatus'] === 'Manual Workflow Pending' ||
+        data['publishingStatus'] === 'Published Manually' ||
+        data['publishingStatus'] === 'Archived'
+          ? data['publishingStatus']
+          : 'Not Published';
+      return {
+        id: adDoc.id,
+        ownerId: String(data['ownerId'] ?? 'shared'),
+        accountId: String(data['accountId'] ?? ''),
+        title: String(data['title'] ?? ''),
+        description: String(data['description'] ?? ''),
+        category: String(data['category'] ?? 'Women Seeking Men'),
+        usState: String(data['usState'] ?? ''),
+        usCity: String(data['usCity'] ?? ''),
+        draftStatus,
+        publishingStatus,
+        isDemo: Boolean(data['isDemo']),
+        createdAtMs: timestampToMillis(data['createdAt']),
+        updatedAtMs: timestampToMillis(data['updatedAt']),
+      };
+    });
+    res.json({ accounts, ads });
   } catch (error) {
     console.error('Failed to load shared accounts:', error);
     res.status(500).json({ error: 'Unable to load saved accounts.' });

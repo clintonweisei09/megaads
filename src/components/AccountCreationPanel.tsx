@@ -199,7 +199,8 @@ export function AccountCreationPanel({
         megaPassword || gmailPassword || defaultProfile?.password || undefined;
       const resolvedAdState = adState || undefined;
       const resolvedAdCity = adState && adCity ? adCity : undefined;
-      const shouldAutoQueueAd = autoQueueAd && !sharedStorage;
+      const shouldAutoQueueAd =
+        (sharedStorage || autoQueueAd) && platform !== 'Gmail Authorized Sync';
       const created = await onProvision({
         platform,
         quantity,
@@ -383,7 +384,9 @@ export function AccountCreationPanel({
 
               {sharedStorage ? (
                 <p className="mt-3 rounded-lg border border-blue-200/70 bg-white/75 px-3 py-2 text-xs text-slate-600 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-300">
-                  Account records and encrypted passwords are saved to the shared Firestore workspace. Ad drafts are not queued from this login.
+                  {platform === 'Gmail Authorized Sync'
+                    ? 'Gmail-only account setups do not create MegaPersonals ad drafts.'
+                    : 'Each new MegaPersonals account gets a Ready ad draft in the shared workspace for manual review and posting.'}
                 </p>
               ) : (
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2 bg-white/75 dark:bg-slate-800/70 border border-blue-200/70 dark:border-slate-700 rounded-lg px-3 py-2">

@@ -116,9 +116,9 @@ export function BulkImportModal({
       const created = await onImport(parsed.valid, {
         platform,
         markVerified,
-        autoQueueAd: autoQueueAd && !sharedStorage,
-        adState: autoQueueAd && !sharedStorage && adState ? adState : undefined,
-        adCity: autoQueueAd && !sharedStorage && adState && adCity ? adCity : undefined,
+        autoQueueAd: (sharedStorage || autoQueueAd) && platform !== 'Gmail Authorized Sync',
+        adState: !sharedStorage && autoQueueAd && adState ? adState : undefined,
+        adCity: !sharedStorage && autoQueueAd && adState && adCity ? adCity : undefined,
       });
       setResultCount(created.length);
       setRawText('');
@@ -289,7 +289,9 @@ export function BulkImportModal({
 
             {sharedStorage ? (
               <p className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-900 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-200">
-                Imported account credentials will be encrypted and saved to the shared Firestore workspace. Ad drafts are not queued from this login.
+                {platform === 'Gmail Authorized Sync'
+                  ? 'Gmail-only imports do not create MegaPersonals ad drafts.'
+                  : 'A Ready ad draft will be created for each imported MegaPersonals account and saved with the shared workspace accounts.'}
               </p>
             ) : (
               <div className="flex flex-wrap items-center justify-between gap-2 bg-indigo-50/70 dark:bg-indigo-950/40 border border-indigo-200/80 dark:border-indigo-800/70 rounded-lg px-3 py-2">

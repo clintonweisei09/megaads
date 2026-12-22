@@ -515,11 +515,16 @@ export function useWorkspaceData(adminSession: AdminSession | null = null) {
     setSettings({ ...DEFAULT_SETTINGS, maskPasswordsByDefault: true });
     try {
       const res = await adminFetch(session, '/api/admin/accounts');
-      const data = (await res.json()) as { accounts?: ManagedAccount[]; error?: string };
+      const data = (await res.json()) as {
+        accounts?: ManagedAccount[];
+        ads?: AdvertisementRecord[];
+        error?: string;
+      };
       if (!res.ok || !Array.isArray(data.accounts)) {
         throw new Error(data.error || 'Unable to load saved accounts.');
       }
       setAccounts(data.accounts);
+      setAds(Array.isArray(data.ads) ? data.ads : []);
       setLocalPendingSync({ accounts: 0, ads: 0 });
     } catch (error) {
       setErrorBanner(error instanceof Error ? error.message : 'Unable to load saved accounts.');
@@ -2010,7 +2015,7 @@ export function useWorkspaceData(adminSession: AdminSession | null = null) {
               associatedIp: row.associatedIp,
               oneClick: false,
               markVerified: options.markVerified,
-              autoQueueAd: false,
+              autoQueueAd: options.autoQueueAd !== false,
             }),
           });
           const data = (await res.json()) as {
